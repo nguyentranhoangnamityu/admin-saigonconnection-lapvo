@@ -1,0 +1,19 @@
+id,studentCode,fullName,gender,dateOfBirth,phone,parentName,parentPhone,address,status,note,createdAt,updatedAt
+stu-001,HV001,Nguyễn Minh Anh,Nữ,2020-03-15,0901000001,Nguyễn Thanh Phong,0902000001,Ấp Bình Thạnh 2 - Lấp Vò,ACTIVE,Bé nhanh nhẹn thích kể chuyện,2026-01-02T08:00:00.000Z,2026-01-02T08:00:00.000Z
+stu-002,HV002,Trần Gia Bảo,Nam,2019-11-22,0901000002,Trần Thị Mỹ Linh,0902000002,Thị trấn Lấp Vò,ACTIVE,Cần rèn phát âm mỗi buổi,2026-01-02T08:05:00.000Z,2026-01-02T08:05:00.000Z
+stu-003,HV003,Lê Bảo Ngọc,Nữ,2018-07-09,0901000003,Lê Minh Khang,0902000003,Xã Định Yên - Lấp Vò,ACTIVE,Tự tin giao tiếp,2026-01-03T08:10:00.000Z,2026-01-03T08:10:00.000Z
+stu-004,HV004,Phạm Hoàng Nam,Nam,2017-04-28,0901000004,Phạm Thị Thu Hằng,0902000004,Xã Long Hưng A - Lấp Vò,ACTIVE,Thích trò chơi vận động,2026-01-03T08:15:00.000Z,2026-01-03T08:15:00.000Z
+stu-005,HV005,Võ Nhã Uyên,Nữ,2016-09-03,0901000005,Võ Quốc Huy,0902000005,Ấp Tân Mỹ - Lấp Vò,ACTIVE,Cần theo sát bài tập về nhà,2026-01-04T08:20:00.000Z,2026-01-04T08:20:00.000Z
+stu-006,HV006,Đặng Quốc Khánh,Nam,2015-12-18,0901000006,Đặng Ngọc Mai,0902000006,Sa Đéc - Đồng Tháp,ACTIVE,Học lực khá,2026-01-04T08:25:00.000Z,2026-01-04T08:25:00.000Z
+stu-007,HV007,Bùi Tuệ Lâm,Nữ,2014-02-06,0901000007,Bùi Thành Đạt,0902000007,Lai Vung - Đồng Tháp,ACTIVE,Phù hợp lớp Cambridge,2026-01-05T08:30:00.000Z,2026-01-05T08:30:00.000Z
+stu-008,HV008,Huỳnh Minh Quân,Nam,2013-08-14,0901000008,Huỳnh Thị Cẩm Nhung,0902000008,Thị trấn Lấp Vò,ACTIVE,Nói tốt nhưng viết chậm,2026-01-05T08:35:00.000Z,2026-01-05T08:35:00.000Z
+stu-009,HV009,Nguyễn Khánh Linh,Nữ,2012-05-20,0901000009,Nguyễn Văn Phúc,0902000009,Ấp Bình Phú - Lấp Vò,ACTIVE,Có mục tiêu thi Flyers,2026-01-06T08:40:00.000Z,2026-01-06T08:40:00.000Z
+stu-010,HV010,Trần Đức Anh,Nam,2011-10-01,0901000010,Trần Kim Oanh,0902000010,Xã Mỹ An Hưng A,ACTIVE,Học đều,2026-01-06T08:45:00.000Z,2026-01-06T08:45:00.000Z
+stu-011,HV011,Lê Thảo Vy,Nữ,2010-06-16,0901000011,Lê Thanh Tùng,0902000011,Xã Vĩnh Thạnh - Lấp Vò,ACTIVE,Phản xạ tốt,2026-01-07T08:50:00.000Z,2026-01-07T08:50:00.000Z
+stu-012,HV012,Phạm Gia Hân,Nữ,2009-01-24,0901000012,Phạm Thị Ngọc,0902000012,Ấp Bình Thạnh 1 - Lấp Vò,ACTIVE,Đang học giao tiếp phản xạ,2026-01-07T08:55:00.000Z,2026-01-07T08:55:00.000Z
+stu-013,HV013,Võ Thành Đạt,Nam,2008-08-30,0901000013,Võ Văn Hiếu,0902000013,Thị trấn Lấp Vò,ACTIVE,Cần tăng từ vựng học thuật,2026-01-08T09:00:00.000Z,2026-01-08T09:00:00.000Z
+stu-014,HV014,Đặng Minh Thư,Nữ,2007-03-11,0901000014,Đặng Hoàng Sơn,0902000014,Lai Vung - Đồng Tháp,ACTIVE,Mục tiêu IELTS 5.5,2026-01-08T09:05:00.000Z,2026-01-08T09:05:00.000Z
+stu-015,HV015,Bùi Quang Huy,Nam,2006-12-02,0901000015,Bùi Thị Thanh,0902000015,Sa Đéc - Đồng Tháp,ACTIVE,Mục tiêu IELTS 6.0,2026-01-09T09:10:00.000Z,2026-01-09T09:10:00.000Z
+stu-016,HV016,Huỳnh Ngọc Mai,Nữ,2016-04-19,0901000016,Huỳnh Văn Lộc,0902000016,Xã Định Yên - Lấp Vò,ON_HOLD,Bảo lưu 2 tuần vì gia đình bận,2026-01-09T09:15:00.000Z,2026-01-09T09:15:00.000Z
+stu-017,HV017,Nguyễn Phúc Khang,Nam,2014-09-25,0901000017,Nguyễn Thị Huyền,0902000017,Ấp Tân Mỹ - Lấp Vò,DROPPED,Đã nghỉ vì chuyển trường,2026-01-10T09:20:00.000Z,2026-01-10T09:20:00.000Z
+stu-018,HV018,Trần Bảo Trâm,Nữ,2018-02-13,0901000018,Trần Quang Minh,0902000018,Thị trấn Lấp Vò,ACTIVE,Cần tư vấn thêm lớp nâng cao,2026-01-10T09:25:00.000Z,2026-01-10T09:25:00.000Z

@@ -1,0 +1,6 @@
+id,teacherCode,fullName,phone,email,monthlySalary,status,note,createdAt,updatedAt
+tea-001,GV001,Nguyễn Hoàng Nam,0911000001,nam.nguyen@sgc-lapvo.vn,12000000,ACTIVE,Cơ trưởng lớp Eggs và Cambridge,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+tea-002,GV002,Trần Mỹ Duyên,0911000002,duyen.tran@sgc-lapvo.vn,11500000,ACTIVE,Chuyên Phonics và lớp nhỏ,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+tea-003,GV003,Lê Quốc Việt,0911000003,viet.le@sgc-lapvo.vn,13500000,ACTIVE,Phụ trách Cambridge và Speaking,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+tea-004,GV004,Phạm Anh Thư,0911000004,thu.pham@sgc-lapvo.vn,14000000,ACTIVE,Phụ trách IELTS và học thuật,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+tea-005,GV005,David Miller,0911000005,david.miller@sgc-lapvo.vn,18000000,ACTIVE,Giáo viên bản xứ - Speaking workshop,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z

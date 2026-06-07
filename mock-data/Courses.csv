@@ -1,0 +1,5 @@
+id,courseCode,courseName,description,defaultTuitionFee,totalSessions,level,status,note,createdAt,updatedAt
+cou-001,SGC-03,Chặng 1: Kể Chuyện Gấu Kuma,Học qua truyện kể sinh động cùng Gấu Kuma cho trẻ 3-5 tuổi; làm quen Phonics và phát âm chuẩn từ đầu,2800000,24,3-5 tuổi,ACTIVE,Dựa trên chương trình Eggs trên website,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+cou-002,SGC-06,Chặng 2: Cambridge Quốc Tế,Lộ trình CEFR cho trẻ 6-12 tuổi; rèn 4 kỹ năng và ôn chứng chỉ Starters Movers Flyers,3600000,32,6-12 tuổi,ACTIVE,Dựa trên chương trình Bird trên website,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+cou-003,SGC-12,Chặng 3: Giao Tiếp Phản Xạ,Học qua dự án thực tế; tập trung phản xạ giao tiếp tự nhiên và tư duy phản biện cho học viên 12-16 tuổi,4200000,32,12-16 tuổi,ACTIVE,Dựa trên chương trình Smart Bird trên website,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+cou-004,SGC-IEL,Chặng 4: Luyện Thi IELTS,Chiến thuật IELTS Reading Listening Writing Speaking; chấm chữa bài chi tiết và luyện Speaking thực chiến,6500000,40,IELTS,ACTIVE,Dựa trên chương trình Super Bird trên website,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z

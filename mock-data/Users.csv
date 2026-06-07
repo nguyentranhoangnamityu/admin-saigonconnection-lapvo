@@ -1,0 +1,4 @@
+id,username,password,fullName,status
+usr-admin,admin,admin123,Administrator,ACTIVE
+usr-tuvan,tuvan,sgc123,Tư Vấn SGC Lấp Vò,ACTIVE
+usr-ketoan,ketoan,sgc123,Kế Toán SGC Lấp Vò,ACTIVE

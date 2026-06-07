@@ -1,0 +1,7 @@
+id,classCode,className,courseId,teacherId,tuitionFee,startDate,endDate,schedule,status,note,createdAt,updatedAt
+cls-001,LH001,Kuma A - T2/T4 17:30,cou-001,tea-002,2800000,2026-01-05,2026-03-30,T2/T4 17:30-19:00,ACTIVE,Lớp cabin cho bé mới bắt đầu,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+cls-002,LH002,Kuma B - T3/T5 18:00,cou-001,tea-001,2800000,2026-01-06,2026-03-31,T3/T5 18:00-19:30,ACTIVE,Lớp tối cho học viên mẫu giáo lớn,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+cls-003,LH003,Cambridge Starters - T2/T4 19:00,cou-002,tea-003,3600000,2026-01-05,2026-04-29,T2/T4 19:00-20:30,ACTIVE,Tập trung Starters và Movers nền tảng,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+cls-004,LH004,Cambridge Flyers - T7/CN 08:00,cou-002,tea-005,3800000,2026-01-10,2026-05-03,T7/CN 08:00-09:30,ACTIVE,Lớp cuối tuần có giáo viên bản xứ hỗ trợ,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+cls-005,LH005,Smart Bird Debate - T3/T5 19:30,cou-003,tea-003,4200000,2026-01-06,2026-04-30,T3/T5 19:30-21:00,ACTIVE,Giao tiếp phản xạ và thuyết trình,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
+cls-006,LH006,IELTS Foundation - T2/T6 19:30,cou-004,tea-004,6500000,2026-01-05,2026-05-29,T2/T6 19:30-21:00,ACTIVE,Mục tiêu IELTS 5.0-5.5,2026-01-01T08:00:00.000Z,2026-01-01T08:00:00.000Z
