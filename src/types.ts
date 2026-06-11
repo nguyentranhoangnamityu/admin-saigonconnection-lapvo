@@ -149,6 +149,48 @@ export type Dashboard = {
   studentsDropped: number;
 };
 
+export type LookupsData = {
+  students: Student[];
+  teachers: Teacher[];
+  courses: Course[];
+  classes: Class[];
+  enrollments: Enrollment[];
+};
+
+export type PaymentsData = {
+  students: Student[];
+  classes: Class[];
+  enrollments: Enrollment[];
+  payments: Payment[];
+};
+
+export type AttendanceData = {
+  students: Student[];
+  classes: Class[];
+  enrollments: Enrollment[];
+  attendance: Attendance[];
+};
+
+export type SalariesData = {
+  teachers: Teacher[];
+  salaries: TeacherSalary[];
+};
+
+export type PaginationParams = {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  filters?: Record<string, string>;
+};
+
+export type PaginatedResult<T> = {
+  rows: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
 export type EntityMap = {
   students: Student;
   teachers: Teacher;

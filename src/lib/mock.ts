@@ -168,6 +168,26 @@ function list<K extends keyof Store>(key: K): Store[K] {
   return read()[key];
 }
 
+function listPage<K extends keyof Store>(key: K, payload: Record<string, unknown>) {
+  const page = Math.max(Number(payload.page || 1), 1);
+  const pageSize = Math.min(Math.max(Number(payload.pageSize || 20), 1), 100);
+  const search = String(payload.search || "").toLowerCase();
+  const filters = (payload.filters || {}) as Record<string, string>;
+  const source = (read()[key] as Store[K][number][]).filter((row) => {
+    const matchesSearch = !search || JSON.stringify(row).toLowerCase().includes(search);
+    const matchesFilter = Object.entries(filters).every(([filterKey, value]) => !value || String(row[filterKey as keyof typeof row]) === value);
+    return matchesSearch && matchesFilter;
+  });
+  const offset = (page - 1) * pageSize;
+  return {
+    rows: source.slice(offset, offset + pageSize),
+    total: source.length,
+    page,
+    pageSize,
+    totalPages: Math.max(Math.ceil(source.length / pageSize), 1),
+  };
+}
+
 function create<K extends keyof Store>(key: K, payload: Omit<Store[K][number], "id">) {
   const store = read();
   const nextPayload =
@@ -310,35 +330,89 @@ export async function mockRequest<T>(action: string, payload: Record<string, unk
       }
       throw new Error("Sai username hoặc password");
     },
+    GET_LOOKUPS: () => {
+      const store = read();
+      return {
+        students: store.students,
+        teachers: store.teachers,
+        courses: store.courses,
+        classes: store.classes,
+        enrollments: store.enrollments,
+      };
+    },
+    GET_PAYMENTS_DATA: () => {
+      const store = read();
+      return {
+        students: store.students,
+        classes: store.classes,
+        enrollments: store.enrollments,
+        payments: store.payments,
+      };
+    },
+    GET_ATTENDANCE_DATA: () => {
+      const store = read();
+      return {
+        students: store.students,
+        classes: store.classes,
+        enrollments: store.enrollments,
+        attendance: listAttendance(payload),
+      };
+    },
+    GET_SALARIES_DATA: () => {
+      const store = read();
+      return {
+        teachers: store.teachers,
+        salaries: store.salaries,
+      };
+    },
     GET_DASHBOARD: dashboard,
-    GET_STUDENTS: () => list("students"),
+    GET_STUDENTS: () => listPage("students", payload),
     CREATE_STUDENT: () => create("students", payload as never),
     UPDATE_STUDENT: () => update("students", payload as never),
     DELETE_STUDENT: () => remove("students", payload as never),
-    GET_TEACHERS: () => list("teachers"),
+    GET_TEACHERS: () => listPage("teachers", payload),
     CREATE_TEACHER: () => create("teachers", payload as never),
     UPDATE_TEACHER: () => update("teachers", payload as never),
     DELETE_TEACHER: () => remove("teachers", payload as never),
-    GET_COURSES: () => list("courses"),
+    GET_COURSES: () => listPage("courses", payload),
     CREATE_COURSE: () => create("courses", payload as never),
     UPDATE_COURSE: () => update("courses", payload as never),
     DELETE_COURSE: () => remove("courses", payload as never),
-    GET_CLASSES: () => list("classes"),
+    GET_CLASSES: () => listPage("classes", payload),
     CREATE_CLASS: () => create("classes", payload as never),
     UPDATE_CLASS: () => update("classes", payload as never),
     DELETE_CLASS: () => remove("classes", payload as never),
-    GET_ENROLLMENTS: () => list("enrollments"),
+    GET_ENROLLMENTS: () => listPage("enrollments", payload),
     CREATE_ENROLLMENT: () => create("enrollments", payload as never),
     UPDATE_ENROLLMENT: () => update("enrollments", payload as never),
     DELETE_ENROLLMENT: () => remove("enrollments", payload as never),
-    GET_PAYMENTS: () => list("payments"),
+    GET_PAYMENTS: () => listPage("payments", payload),
     CREATE_PAYMENT: () => create("payments", payload as never),
-    GET_DEBTS: debts,
+    GET_DEBTS: () => {
+      const rows = debts();
+      const page = Math.max(Number(payload.page || 1), 1);
+      const pageSize = Math.min(Math.max(Number(payload.pageSize || 20), 1), 100);
+      const search = String(payload.search || "").toLowerCase();
+      const filters = (payload.filters || {}) as Record<string, string>;
+      const filteredRows = rows.filter((row) => {
+        const matchesSearch = !search || JSON.stringify(row).toLowerCase().includes(search);
+        const matchesFilter = Object.entries(filters).every(([filterKey, value]) => !value || String(row[filterKey as keyof typeof row]) === value);
+        return matchesSearch && matchesFilter;
+      });
+      const offset = (page - 1) * pageSize;
+      return {
+        rows: filteredRows.slice(offset, offset + pageSize),
+        total: filteredRows.length,
+        page,
+        pageSize,
+        totalPages: Math.max(Math.ceil(filteredRows.length / pageSize), 1),
+      };
+    },
     GET_ATTENDANCE: () => listAttendance(payload),
     CREATE_ATTENDANCE: () => create("attendance", payload as never),
     UPDATE_ATTENDANCE: () => update("attendance", payload as never),
     UPSERT_ATTENDANCE: () => upsertAttendance(payload),
-    GET_SALARIES: () => list("salaries"),
+    GET_SALARIES: () => listPage("salaries", payload),
     CREATE_SALARY: () => create("salaries", payload as never),
     UPDATE_SALARY: () => update("salaries", payload as never),
   };

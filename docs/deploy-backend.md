@@ -103,6 +103,19 @@ TURSO_DATABASE_URL=libsql://...
 TURSO_AUTH_TOKEN=...
 ```
 
+Không cần set `DATABASE_URL` trên Vercel nếu đã dùng Turso.
+
+### 4. Lưu Ý Hiệu Năng
+
+- Chạy `npm run db:seed` vào Turso trước khi deploy. Runtime API không tự chạy migrate trên từng request để tránh latency.
+- Chọn region Vercel gần region Turso nhất có thể. Nếu database ở Singapore/Mumbai mà Vercel function ở US, mỗi request sẽ mất thêm round-trip mạng.
+- Các màn hình nhiều lookup đã dùng batch API:
+  - `GET_LOOKUPS`
+  - `GET_PAYMENTS_DATA`
+  - `GET_ATTENDANCE_DATA`
+  - `GET_SALARIES_DATA`
+- Backend cache session token trong process để giảm một query DB cho mỗi request sau login.
+
 Sau deploy, API health check:
 
 ```text

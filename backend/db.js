@@ -81,13 +81,40 @@ export function newId(prefix) {
 }
 
 export async function listRows(table, filters = {}) {
-  await ensureSchema();
+  const { where, args } = buildWhere(table, filters);
+  const result = await getDb().execute({ sql: `SELECT * FROM ${table}${where}`, args });
+  return result.rows.map(normalizeRow);
+}
+
+export async function listPageRows(table, { page = 1, pageSize = 20, search = "", filters = {} } = {}) {
+  const safePage = Math.max(Number(page) || 1, 1);
+  const safePageSize = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
+  const { where, args } = buildWhere(table, filters, search);
+  const offset = (safePage - 1) * safePageSize;
+  const [countResult, rowsResult] = await Promise.all([
+    getDb().execute({ sql: `SELECT COUNT(*) as count FROM ${table}${where}`, args }),
+    getDb().execute({
+      sql: `SELECT * FROM ${table}${where} ORDER BY COALESCE(updatedAt, createdAt, id) DESC LIMIT ? OFFSET ?`,
+      args: [...args, safePageSize, offset],
+    }),
+  ]);
+  const total = Number(countResult.rows[0]?.count || 0);
+  return {
+    rows: rowsResult.rows.map(normalizeRow),
+    total,
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages: Math.max(Math.ceil(total / safePageSize), 1),
+  };
+}
+
+function buildWhere(table, filters = {}, search = "") {
   const columns = TABLES[table];
   const clauses = [];
   const args = [];
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined || value === null || value === "") continue;
-    if (key === "month") {
+    if (key === "month" && table === "Attendance") {
       clauses.push("substr(classDate, 1, 7) = ?");
       args.push(value);
     } else if (columns.includes(key)) {
@@ -95,9 +122,15 @@ export async function listRows(table, filters = {}) {
       args.push(value);
     }
   }
-  const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
-  const result = await getDb().execute({ sql: `SELECT * FROM ${table}${where}`, args });
-  return result.rows.map(normalizeRow);
+  const keyword = String(search || "").trim();
+  if (keyword) {
+    clauses.push(`(${columns.map((column) => `${column} LIKE ?`).join(" OR ")})`);
+    args.push(...columns.map(() => `%${keyword}%`));
+  }
+  return {
+    where: clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "",
+    args,
+  };
 }
 
 export async function findRow(table, id) {
@@ -106,7 +139,6 @@ export async function findRow(table, id) {
 }
 
 export async function createRow(table, payload) {
-  await ensureSchema();
   const columns = TABLES[table];
   const now = new Date().toISOString();
   const row = {
@@ -125,7 +157,6 @@ export async function createRow(table, payload) {
 }
 
 export async function updateRow(table, payload) {
-  await ensureSchema();
   if (!payload.id) throw new Error("Missing id");
   const existing = await findRow(table, payload.id);
   if (!existing) throw new Error("Record not found");
@@ -140,7 +171,6 @@ export async function updateRow(table, payload) {
 }
 
 export async function deleteRow(table, id) {
-  await ensureSchema();
   await getDb().execute({ sql: `DELETE FROM ${table} WHERE id = ?`, args: [id] });
   return true;
 }

@@ -10,6 +10,7 @@ import {
   Menu,
   Pencil,
   Plus,
+  Printer,
   ReceiptText,
   Search,
   School,
@@ -19,23 +20,26 @@ import {
   WalletCards,
 } from "lucide-react";
 import dayjs from "dayjs";
-import { type ReactElement, type ReactNode, useMemo, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { z } from "zod";
-import { Badge, Button, Card, Field, GhostButton, Input, Select, StateBox } from "./components/ui";
+import { Badge, Button, Card, Field, GhostButton, Input, Select, StateBox, FeedbackProvider, useFeedback, FullScreenLoading } from "./components/ui";
 import { api, auth } from "./lib/api";
 import { cn, currentMonth, formatDate, formatVnd, normalize, today } from "./lib/utils";
 import brandLogo from "./assets/logo.svg";
 import planeIcon from "./assets/plane.svg";
 import type {
   Attendance,
+  AttendanceData,
   AttendanceStatus,
   Class,
   Course,
   Dashboard,
   Debt,
   Enrollment,
+  PaginatedResult,
+  PaginationParams,
   Payment,
   Student,
   Teacher,
@@ -117,9 +121,11 @@ const attendancePickerOptions: Array<{ value: AttendanceStatus | ""; label: stri
   { value: "EXCUSED", label: "Có phép" },
   { value: "", label: "Xóa" },
 ];
+const DATA_STALE_TIME = 60_000;
 
 function LoginPage() {
   const navigate = useNavigate();
+  const { showToast } = useFeedback();
   const [error, setError] = useState("");
   const form = useForm({
     resolver: zodResolver(
@@ -135,12 +141,17 @@ function LoginPage() {
     onSuccess: (user) => {
       auth.setUser(user);
       navigate("/");
+      showToast("Đăng nhập Crew thành công!", "success");
     },
-    onError: (err) => setError(err instanceof Error ? err.message : "Đăng nhập thất bại"),
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : "Đăng nhập thất bại");
+      showToast(err instanceof Error ? err.message : "Đăng nhập thất bại", "error");
+    },
   });
 
   return (
     <main className="relative grid min-h-screen place-items-center bg-[#fdfbf7] p-4 overflow-hidden">
+      <FullScreenLoading show={mutation.isPending} />
       {/* Decorative Background Shapes */}
       <div className="absolute inset-0 pointer-events-none opacity-20 bg-[radial-gradient(#e8e6e1_1px,transparent_1px)] [background-size:24px_24px]" />
       <div className="absolute -top-40 -right-40 h-[400px] w-[400px] rounded-full bg-brand-gold/5 blur-3xl pointer-events-none" />
@@ -295,7 +306,9 @@ function AppLayout() {
             <Route path="students" element={<StudentsPage />} />
             <Route path="teachers" element={<TeachersPage />} />
             <Route path="courses" element={<CoursesPage />} />
+            <Route path="courses/:courseId" element={<CourseDetailPage />} />
             <Route path="classes" element={<ClassesPage />} />
+            <Route path="classes/:classId" element={<ClassDetailPage />} />
             <Route path="enrollments" element={<EnrollmentsPage />} />
             <Route path="payments" element={<PaymentsPage />} />
             <Route path="debts" element={<DebtsPage />} />
@@ -320,25 +333,49 @@ function PageTitle({ title, description }: { title: string; description: string 
   );
 }
 
+function Modal({
+  title,
+  children,
+  onClose,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4">
+      <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
+          <div className="text-base font-black text-slate-800">{title}</div>
+          <GhostButton className="h-8 w-8 rounded-full p-0" type="button" onClick={onClose} title="Đóng">
+            ×
+          </GhostButton>
+        </div>
+        <div className="p-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 function DashboardPage() {
   const query = useQuery({ queryKey: ["dashboard"], queryFn: api.dashboard });
   const cards = (data?: Dashboard) => [
-    ["Học viên đang học", data?.totalActiveStudents || 0],
-    ["Doanh thu tháng", formatVnd(data?.currentMonthRevenue || 0)],
-    ["Công nợ học phí", formatVnd(data?.tuitionDebt || 0)],
-    ["Lương giáo viên tháng", formatVnd(data?.teacherSalaryThisMonth || 0)],
-    ["Lớp đang hoạt động", data?.activeClasses || 0],
-    ["Học viên bảo lưu", data?.studentsOnHold || 0],
-    ["Học viên nghỉ học", data?.studentsDropped || 0],
+    { label: "Học viên đang học", value: data?.totalActiveStudents || 0 },
+    { label: "Doanh thu tháng", value: <Money value={data?.currentMonthRevenue || 0} tone="income" /> },
+    { label: "Công nợ học phí", value: <Money value={data?.tuitionDebt || 0} tone="debt" /> },
+    { label: "Lương giáo viên tháng", value: <Money value={data?.teacherSalaryThisMonth || 0} /> },
+    { label: "Lớp đang hoạt động", value: data?.activeClasses || 0 },
+    { label: "Học viên bảo lưu", value: data?.studentsOnHold || 0 },
+    { label: "Học viên nghỉ học", value: data?.studentsDropped || 0 },
   ];
   return (
     <>
+      <FullScreenLoading show={query.isLoading} />
       <PageTitle title="Dashboard" description="Tổng quan vận hành trung tâm trong tháng hiện tại." />
-      {query.isLoading ? <StateBox>Đang tải dữ liệu...</StateBox> : null}
       {query.error ? <StateBox>Không tải được dashboard</StateBox> : null}
       {query.data ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {cards(query.data).map(([label, value], idx) => {
+          {cards(query.data).map((card, idx) => {
             const borderColors = [
               "border-t-brand-red",
               "border-t-brand-gold",
@@ -350,9 +387,9 @@ function DashboardPage() {
             ];
             const borderClass = borderColors[idx % borderColors.length];
             return (
-              <Card key={label} className={cn("p-5 border-t-4 bg-white transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5", borderClass)}>
-                <div className="text-xs font-extrabold uppercase tracking-widest text-slate-400">{label}</div>
-                <div className="mt-3 text-2xl font-black text-slate-800">{value}</div>
+              <Card key={card.label} className={cn("p-5 border-t-4 bg-white transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5", borderClass)}>
+                <div className="text-xs font-extrabold uppercase tracking-widest text-slate-400">{card.label}</div>
+                <div className="mt-3 text-2xl font-black text-slate-800">{card.value}</div>
               </Card>
             );
           })}
@@ -384,22 +421,19 @@ function EntityForm({
     defaultValues: initialValues,
   });
   return (
-    <Card className="mb-5 p-4">
-      <div className="mb-4 text-base font-semibold text-ink">{title}</div>
+    <div>
       <form className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" onSubmit={form.handleSubmit(onSubmit)}>
         {fields
           .filter((field) => !field.hidden)
           .map((field) => (
             <Field key={field.name} label={field.label} error={form.formState.errors[field.name]?.message as string}>
               {field.type === "select" ? (
-                <Select {...form.register(field.name)}>
-                  <option value="">Chọn</option>
-                  {field.options?.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
+                <SearchableSelect
+                  value={String(form.watch(field.name) || "")}
+                  options={field.options || []}
+                  placeholder="Chọn"
+                  onChange={(value) => form.setValue(field.name, value, { shouldDirty: true, shouldValidate: true })}
+                />
               ) : (
                 <Input type={field.type || "text"} {...form.register(field.name)} />
               )}
@@ -412,7 +446,81 @@ function EntityForm({
           </GhostButton>
         </div>
       </form>
-    </Card>
+    </div>
+  );
+}
+
+function SearchableSelect({
+  value,
+  options,
+  placeholder,
+  onChange,
+}: {
+  value: string;
+  options: Option[];
+  placeholder?: string;
+  onChange: (value: string) => void;
+}) {
+  const selectedLabel = options.find((option) => option.value === value)?.label || "";
+  const [query, setQuery] = useState(selectedLabel);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) setQuery(selectedLabel);
+  }, [selectedLabel, open]);
+  const normalizedQuery = normalize(query);
+  const filteredOptions = options.filter((option) => normalize(`${option.label} ${option.value}`).includes(normalizedQuery));
+  return (
+    <div className="relative">
+      <Input
+        value={query}
+        placeholder={placeholder || "Chọn"}
+        onFocus={() => {
+          setOpen(true);
+          setQuery(selectedLabel);
+        }}
+        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setOpen(true);
+        }}
+        autoComplete="off"
+      />
+      {open ? (
+        <div className="absolute left-0 right-0 top-10 z-50 max-h-56 overflow-y-auto rounded-md border border-slate-200 bg-white p-1 shadow-lg">
+          <button
+            type="button"
+            className={cn("flex w-full rounded px-3 py-2 text-left text-sm font-semibold text-slate-500 hover:bg-slate-50", !value && "bg-slate-50 text-brand-red")}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              onChange("");
+              setQuery("");
+              setOpen(false);
+            }}
+          >
+            {placeholder || "Chọn"}
+          </button>
+          {filteredOptions.length ? (
+            filteredOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={cn("flex w-full rounded px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50", option.value === value && "bg-slate-50 text-brand-red")}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  onChange(option.value);
+                  setQuery(option.label);
+                  setOpen(false);
+                }}
+              >
+                {option.label}
+              </button>
+            ))
+          ) : (
+            <div className="px-3 py-2 text-sm font-semibold text-slate-400">Không có kết quả</div>
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -475,6 +583,54 @@ function DataTable<T extends { id?: string }>({
   );
 }
 
+function PaginationBar({
+  page,
+  pageSize,
+  total,
+  totalPages,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
+}) {
+  const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const end = Math.min(page * pageSize, total);
+  return (
+    <div className="mt-3 flex flex-col gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        Hiển thị {start}-{end} / {total}
+      </div>
+      <div className="flex items-center gap-2">
+        <Select
+          className="h-9 w-24"
+          value={String(pageSize)}
+          onChange={(event) => onPageSizeChange(Number(event.target.value))}
+        >
+          {[10, 20, 50, 100].map((size) => (
+            <option key={size} value={size}>
+              {size} dòng
+            </option>
+          ))}
+        </Select>
+        <GhostButton className="h-9 px-3" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
+          Trước
+        </GhostButton>
+        <span className="min-w-20 text-center font-semibold text-slate-700">
+          {page}/{totalPages}
+        </span>
+        <GhostButton className="h-9 px-3" disabled={page >= totalPages} onClick={() => onPageChange(page + 1)}>
+          Sau
+        </GhostButton>
+      </div>
+    </div>
+  );
+}
+
 function CrudPage<T extends { id: string }>({
   title,
   description,
@@ -493,7 +649,7 @@ function CrudPage<T extends { id: string }>({
   title: string;
   description: string;
   queryKey: string;
-  listFn: () => Promise<T[]>;
+  listFn: (payload: PaginationParams) => Promise<PaginatedResult<T>>;
   createFn: (payload: Record<string, unknown>) => Promise<T>;
   updateFn: (payload: Record<string, unknown> & { id: string }) => Promise<T>;
   deleteFn?: (id: string) => Promise<boolean>;
@@ -505,40 +661,61 @@ function CrudPage<T extends { id: string }>({
   filterKey?: keyof T;
 }) {
   const queryClient = useQueryClient();
+  const { showToast, confirm } = useFeedback();
   const [editing, setEditing] = useState<T | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
-  const query = useQuery({ queryKey: [queryKey], queryFn: listFn });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const filters = filter && filterKey ? { [String(filterKey)]: filter } : {};
+  const query = useQuery({
+    queryKey: [queryKey, page, pageSize, search, filter],
+    queryFn: () => listFn({ page, pageSize, search, filters }),
+    placeholderData: (previous) => previous,
+  });
+  useEffect(() => {
+    setPage(1);
+  }, [search, filter, pageSize]);
   const save = useMutation({
     mutationFn: (values: Record<string, unknown>) =>
       editing ? updateFn({ ...values, id: editing.id }) : createFn(values),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [queryKey] });
+      queryClient.invalidateQueries({ queryKey: ["lookups"] });
+      queryClient.invalidateQueries({ queryKey: ["payments-data"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance-data"] });
+      queryClient.invalidateQueries({ queryKey: ["salaries-data"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["debts"] });
       setShowForm(false);
       setEditing(null);
+      showToast(editing ? "Cập nhật dữ liệu thành công!" : "Thêm dữ liệu thành công!", "success");
+    },
+    onError: (err) => {
+      showToast(err instanceof Error ? err.message : "Thao tác thất bại", "error");
     },
   });
   const remove = useMutation({
     mutationFn: (id: string) => (deleteFn ? deleteFn(id) : Promise.resolve(false)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [queryKey] });
+      queryClient.invalidateQueries({ queryKey: ["lookups"] });
+      queryClient.invalidateQueries({ queryKey: ["payments-data"] });
+      queryClient.invalidateQueries({ queryKey: ["attendance-data"] });
+      queryClient.invalidateQueries({ queryKey: ["salaries-data"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      showToast("Xóa dữ liệu thành công!", "success");
+    },
+    onError: (err) => {
+      showToast(err instanceof Error ? err.message : "Xóa dữ liệu thất bại", "error");
     },
   });
-  const rows = useMemo(() => {
-    const source = query.data || [];
-    return source.filter((row) => {
-      const matchesSearch = !search || normalize(JSON.stringify(row)).includes(normalize(search));
-      const matchesFilter = !filter || !filterKey || row[filterKey] === filter;
-      return matchesSearch && matchesFilter;
-    });
-  }, [query.data, search, filter, filterKey]);
+  const rows = query.data?.rows || [];
 
   return (
     <>
+      <FullScreenLoading show={query.isLoading || save.isPending || remove.isPending} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <PageTitle title={title} description={description} />
         <Button
@@ -552,18 +729,26 @@ function CrudPage<T extends { id: string }>({
         </Button>
       </div>
       {showForm ? (
-        <EntityForm
+        <Modal
           title={editing ? "Cập nhật dữ liệu" : "Thêm dữ liệu"}
-          fields={fields}
-          schema={schema}
-          initialValues={{ ...defaults, ...(editing || {}) }}
-          onCancel={() => {
+          onClose={() => {
             setShowForm(false);
             setEditing(null);
           }}
-          onSubmit={(values) => save.mutate(values)}
-          submitting={save.isPending}
-        />
+        >
+          <EntityForm
+            title={editing ? "Cập nhật dữ liệu" : "Thêm dữ liệu"}
+            fields={fields}
+            schema={schema}
+            initialValues={{ ...defaults, ...(editing || {}) }}
+            onCancel={() => {
+              setShowForm(false);
+              setEditing(null);
+            }}
+            onSubmit={(values) => save.mutate(values)}
+            submitting={save.isPending}
+          />
+        </Modal>
       ) : null}
       <div className="mb-4 grid gap-3 md:grid-cols-[1fr_220px]">
         <div className="relative">
@@ -581,18 +766,40 @@ function CrudPage<T extends { id: string }>({
           </Select>
         ) : null}
       </div>
-      {query.isLoading ? <StateBox>Đang tải dữ liệu...</StateBox> : null}
       {query.error ? <StateBox>Không tải được dữ liệu</StateBox> : null}
       {query.data ? (
-        <DataTable
-          rows={rows}
-          columns={columns}
-          onEdit={(row) => {
-            setEditing(row);
-            setShowForm(true);
-          }}
-          onDelete={deleteFn ? (row) => remove.mutate(row.id) : undefined}
-        />
+        <>
+          <DataTable
+            rows={rows}
+            columns={columns}
+            onEdit={(row) => {
+              setEditing(row);
+              setShowForm(true);
+            }}
+            onDelete={
+              deleteFn
+                ? (row) => {
+                    const itemLabel = title.toLowerCase();
+                    confirm({
+                      title: `Xác nhận xóa ${itemLabel}`,
+                      message: `Bạn có chắc chắn muốn xóa ${itemLabel} này không? Thao tác này không thể hoàn tác.`,
+                      confirmLabel: "Xóa",
+                      cancelLabel: "Hủy",
+                      onConfirm: () => remove.mutate(row.id),
+                    });
+                  }
+                : undefined
+            }
+          />
+          <PaginationBar
+            page={query.data.page}
+            pageSize={query.data.pageSize}
+            total={query.data.total}
+            totalPages={query.data.totalPages}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
+        </>
       ) : null}
     </>
   );
@@ -601,6 +808,202 @@ function CrudPage<T extends { id: string }>({
 const text = z.string().min(1, "Bắt buộc");
 const optionalText = z.string().optional();
 const money = z.coerce.number().min(0, "Không âm");
+
+function StatGrid({ items }: { items: Array<{ label: string; value: ReactNode }> }) {
+  return (
+    <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {items.map((item) => (
+        <Card key={item.label} className="border-t-4 border-t-brand-red p-4">
+          <div className="text-xs font-extrabold uppercase tracking-widest text-slate-400">{item.label}</div>
+          <div className="mt-2 text-xl font-black text-slate-800">{item.value}</div>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function Money({ value, tone = "neutral" }: { value: number; tone?: "neutral" | "income" | "debt" }) {
+  const tones = {
+    neutral: "border-amber-200 bg-amber-50 text-amber-800",
+    income: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    debt: "border-rose-200 bg-rose-50 text-rose-700",
+  };
+  return (
+    <span className={cn("inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-sm font-black", tones[tone])}>
+      {formatVnd(value)}
+    </span>
+  );
+}
+
+function escapeHtml(value: unknown) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function paidByEnrollment(payments: Payment[], enrollmentId: string) {
+  return payments
+    .filter((payment) => payment.enrollmentId === enrollmentId)
+    .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+}
+
+function CoursesOverviewHint() {
+  const lookups = useQuery({ queryKey: ["lookups"], queryFn: api.lookups, staleTime: DATA_STALE_TIME });
+  const courses = lookups.data?.courses || [];
+  const classes = lookups.data?.classes || [];
+  const enrollments = lookups.data?.enrollments || [];
+  return (
+    <StatGrid
+      items={[
+        { label: "Tổng khóa học", value: courses.length },
+        { label: "Lớp đang mở", value: classes.filter((item) => item.status === "ACTIVE").length },
+        { label: "Học viên đang học", value: enrollments.filter((item) => item.status === "ACTIVE").length },
+        { label: "Khóa có lớp", value: courses.filter((course) => classes.some((item) => item.courseId === course.id)).length },
+      ]}
+    />
+  );
+}
+
+function CourseDetailPage() {
+  const { courseId = "" } = useParams();
+  const lookups = useQuery({ queryKey: ["lookups"], queryFn: api.lookups, staleTime: DATA_STALE_TIME });
+  const paymentsData = useQuery({ queryKey: ["payments-data"], queryFn: api.paymentsData, staleTime: DATA_STALE_TIME });
+  const course = lookups.data?.courses.find((item) => item.id === courseId);
+  const classes = (lookups.data?.classes || []).filter((item) => item.courseId === courseId);
+  const teachers = lookups.data?.teachers || [];
+  const enrollments = lookups.data?.enrollments || [];
+  const payments = paymentsData.data?.payments || [];
+  const classRows = classes.map((classItem) => {
+    const classEnrollments = enrollments.filter((item) => item.classId === classItem.id && item.status === "ACTIVE");
+    const expectedAmount = classEnrollments.reduce((sum, item) => sum + Number(item.finalAmount || 0), 0);
+    const paidAmount = classEnrollments.reduce((sum, item) => sum + paidByEnrollment(payments, item.id), 0);
+    return { ...classItem, studentCount: classEnrollments.length, paidAmount, debtAmount: Math.max(expectedAmount - paidAmount, 0) };
+  });
+  const activeClassCount = classRows.filter((item) => item.status === "ACTIVE").length;
+  const studentCount = classRows.reduce((sum, item) => sum + item.studentCount, 0);
+  const paidAmount = classRows.reduce((sum, item) => sum + item.paidAmount, 0);
+  const debtAmount = classRows.reduce((sum, item) => sum + item.debtAmount, 0);
+  const teacherName = (id: string) => teachers.find((teacher) => teacher.id === id)?.fullName || id;
+
+  return (
+    <>
+      <FullScreenLoading show={lookups.isLoading || paymentsData.isLoading} />
+      <div className="mb-4">
+        <Link className="text-sm font-bold text-brand-red hover:underline" to="/courses">← Khóa học</Link>
+      </div>
+      {course ? (
+        <>
+          <PageTitle title={course.courseName} description={`${course.courseCode} • ${course.level || "Chưa có cấp độ"} • ${course.totalSessions} buổi`} />
+          <StatGrid
+            items={[
+              { label: "Lớp đang mở", value: activeClassCount },
+              { label: "Học viên đang học", value: studentCount },
+              { label: "Đã thu", value: <Money value={paidAmount} tone="income" /> },
+              { label: "Công nợ", value: <Money value={debtAmount} tone="debt" /> },
+            ]}
+          />
+          <DataTable
+            rows={classRows}
+            columns={[
+              { key: "className", label: "Lớp", render: (row) => <Link className="font-black text-brand-red hover:underline" to={`/classes/${row.id}`}>{row.className}</Link> },
+              { key: "teacherId", label: "Giáo viên", render: (row) => teacherName(row.teacherId) },
+              { key: "schedule", label: "Lịch học" },
+              { key: "studentCount", label: "Học viên" },
+              { key: "tuitionFee", label: "Học phí", render: (row) => <Money value={row.tuitionFee} /> },
+              { key: "paidAmount", label: "Đã thu", render: (row) => <Money value={row.paidAmount} tone="income" /> },
+              { key: "debtAmount", label: "Còn nợ", render: (row) => <Money value={row.debtAmount} tone="debt" /> },
+              { key: "status", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.status)}>{labelOf(courseStatus, row.status)}</Badge> },
+            ]}
+          />
+        </>
+      ) : (
+        <StateBox>Không tìm thấy khóa học</StateBox>
+      )}
+    </>
+  );
+}
+
+function ClassDetailPage() {
+  const { classId = "" } = useParams();
+  const lookups = useQuery({ queryKey: ["lookups"], queryFn: api.lookups, staleTime: DATA_STALE_TIME });
+  const paymentsData = useQuery({ queryKey: ["payments-data"], queryFn: api.paymentsData, staleTime: DATA_STALE_TIME });
+  const attendance = useQuery({
+    queryKey: ["class-attendance", classId],
+    queryFn: () => api.attendance.list({ classId }),
+    enabled: Boolean(classId),
+    staleTime: DATA_STALE_TIME,
+  });
+  const classItem = lookups.data?.classes.find((item) => item.id === classId);
+  const course = lookups.data?.courses.find((item) => item.id === classItem?.courseId);
+  const teacher = lookups.data?.teachers.find((item) => item.id === classItem?.teacherId);
+  const students = lookups.data?.students || [];
+  const enrollments = (lookups.data?.enrollments || []).filter((item) => item.classId === classId);
+  const payments = paymentsData.data?.payments || [];
+  const heldSessions = new Set((attendance.data || []).map((item) => item.classDate)).size;
+  const rows = enrollments.map((enrollment) => {
+    const student = students.find((item) => item.id === enrollment.studentId);
+    const paidAmount = paidByEnrollment(payments, enrollment.id);
+    const finalAmount = Number(enrollment.finalAmount || 0);
+    return {
+      ...enrollment,
+      studentName: student?.fullName || enrollment.studentId,
+      studentCode: student?.studentCode || "",
+      phone: student?.phone || "",
+      paidAmount,
+      debtAmount: Math.max(finalAmount - paidAmount, 0),
+    };
+  });
+  const activeStudents = rows.filter((item) => item.status === "ACTIVE").length;
+  const paidAmount = rows.reduce((sum, item) => sum + item.paidAmount, 0);
+
+  return (
+    <>
+      <FullScreenLoading show={lookups.isLoading || paymentsData.isLoading || attendance.isLoading} />
+      <div className="mb-4 flex flex-wrap gap-3">
+        <Link className="text-sm font-bold text-brand-red hover:underline" to={course ? `/courses/${course.id}` : "/classes"}>← {course?.courseName || "Lớp học"}</Link>
+        <Link className="text-sm font-bold text-slate-500 hover:text-brand-red" to="/classes">Danh sách lớp</Link>
+      </div>
+      {classItem ? (
+        <>
+          <PageTitle title={classItem.className} description={`${course?.courseName || "Chưa gắn khóa học"} • ${teacher?.fullName || "Chưa gắn giáo viên"} • ${classItem.schedule}`} />
+          <StatGrid
+            items={[
+              { label: "Học viên đang học", value: activeStudents },
+              { label: "Số buổi khóa học", value: course?.totalSessions || 0 },
+              { label: "Buổi đã điểm danh", value: heldSessions },
+              { label: "Đã thu", value: <Money value={paidAmount} tone="income" /> },
+            ]}
+          />
+          <Card className="mb-5 p-4">
+            <div className="grid gap-3 text-sm text-slate-700 md:grid-cols-4">
+              <div><span className="font-black text-slate-500">Giáo viên:</span> {teacher?.fullName || "-"}</div>
+              <div><span className="font-black text-slate-500">Khai giảng:</span> {formatDate(classItem.startDate)}</div>
+              <div><span className="font-black text-slate-500">Kết thúc:</span> {formatDate(classItem.endDate)}</div>
+              <div className="flex items-center gap-2"><span className="font-black text-slate-500">Học phí:</span> <Money value={classItem.tuitionFee} /></div>
+            </div>
+          </Card>
+          <DataTable
+            rows={rows}
+            columns={[
+              { key: "studentCode", label: "Mã HV" },
+              { key: "studentName", label: "Học viên" },
+              { key: "phone", label: "Điện thoại" },
+              { key: "finalAmount", label: "Phải đóng", render: (row) => <Money value={row.finalAmount} /> },
+              { key: "paidAmount", label: "Đã đóng", render: (row) => <Money value={row.paidAmount} tone="income" /> },
+              { key: "debtAmount", label: "Còn nợ", render: (row) => <Money value={row.debtAmount} tone="debt" /> },
+              { key: "status", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.status)}>{labelOf(enrollmentStatus, row.status)}</Badge> },
+            ]}
+          />
+        </>
+      ) : (
+        <StateBox>Không tìm thấy lớp học</StateBox>
+      )}
+    </>
+  );
+}
 
 function StudentsPage() {
   return (
@@ -685,7 +1088,7 @@ function TeachersPage() {
         { key: "fullName", label: "Họ tên" },
         { key: "phone", label: "Điện thoại" },
         { key: "email", label: "Email" },
-        { key: "monthlySalary", label: "Lương", render: (row) => formatVnd(row.monthlySalary) },
+        { key: "monthlySalary", label: "Lương", render: (row) => <Money value={row.monthlySalary} /> },
         { key: "status", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.status)}>{labelOf(teacherStatus, row.status)}</Badge> },
       ]}
     />
@@ -694,56 +1097,58 @@ function TeachersPage() {
 
 function CoursesPage() {
   return (
-    <CrudPage<Course>
-      title="Khóa học"
-      description="Quản lý chương trình đào tạo, học phí chuẩn và thông tin dùng để công bố."
-      queryKey="courses"
-      listFn={api.courses.list}
-      createFn={api.courses.create}
-      updateFn={api.courses.update}
-      deleteFn={api.courses.remove}
-      filterOptions={courseStatus}
-      filterKey="status"
-      defaults={{ courseCode: "", courseName: "", description: "", defaultTuitionFee: 0, totalSessions: 0, level: "", status: "ACTIVE", note: "" }}
-      schema={z.object({
-        courseCode: text,
-        courseName: text,
-        description: optionalText,
-        defaultTuitionFee: money,
-        totalSessions: z.coerce.number().min(0, "Không âm"),
-        level: optionalText,
-        status: z.enum(["ACTIVE", "FINISHED", "PAUSED"]),
-        note: optionalText,
-      })}
-      fields={[
-        { name: "courseCode", label: "Mã khóa học" },
-        { name: "courseName", label: "Tên khóa học" },
-        { name: "description", label: "Mô tả" },
-        { name: "defaultTuitionFee", label: "Học phí chuẩn", type: "number" },
-        { name: "totalSessions", label: "Số buổi", type: "number" },
-        { name: "level", label: "Cấp độ" },
-        { name: "status", label: "Trạng thái", type: "select", options: courseStatus },
-        { name: "note", label: "Ghi chú" },
-      ]}
-      columns={[
-        { key: "courseCode", label: "Mã" },
-        { key: "courseName", label: "Tên khóa học" },
-        { key: "level", label: "Cấp độ" },
-        { key: "totalSessions", label: "Số buổi" },
-        { key: "defaultTuitionFee", label: "Học phí chuẩn", render: (row) => formatVnd(row.defaultTuitionFee) },
-        { key: "status", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.status)}>{labelOf(courseStatus, row.status)}</Badge> },
-      ]}
-    />
+    <>
+      <CoursesOverviewHint />
+      <CrudPage<Course>
+        title="Khóa học"
+        description="Quản lý chương trình đào tạo, học phí chuẩn và thông tin dùng để công bố."
+        queryKey="courses"
+        listFn={api.courses.list}
+        createFn={api.courses.create}
+        updateFn={api.courses.update}
+        deleteFn={api.courses.remove}
+        filterOptions={courseStatus}
+        filterKey="status"
+        defaults={{ courseCode: "", courseName: "", description: "", defaultTuitionFee: 0, totalSessions: 0, level: "", status: "ACTIVE", note: "" }}
+        schema={z.object({
+          courseCode: text,
+          courseName: text,
+          description: optionalText,
+          defaultTuitionFee: money,
+          totalSessions: z.coerce.number().min(0, "Không âm"),
+          level: optionalText,
+          status: z.enum(["ACTIVE", "FINISHED", "PAUSED"]),
+          note: optionalText,
+        })}
+        fields={[
+          { name: "courseCode", label: "Mã khóa học" },
+          { name: "courseName", label: "Tên khóa học" },
+          { name: "description", label: "Mô tả" },
+          { name: "defaultTuitionFee", label: "Học phí chuẩn", type: "number" },
+          { name: "totalSessions", label: "Số buổi", type: "number" },
+          { name: "level", label: "Cấp độ" },
+          { name: "status", label: "Trạng thái", type: "select", options: courseStatus },
+          { name: "note", label: "Ghi chú" },
+        ]}
+        columns={[
+          { key: "courseCode", label: "Mã" },
+          { key: "courseName", label: "Tên khóa học", render: (row) => <Link className="font-black text-brand-red hover:underline" to={`/courses/${row.id}`}>{row.courseName}</Link> },
+          { key: "level", label: "Cấp độ" },
+          { key: "totalSessions", label: "Số buổi" },
+          { key: "defaultTuitionFee", label: "Học phí chuẩn", render: (row) => <Money value={row.defaultTuitionFee} /> },
+          { key: "status", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.status)}>{labelOf(courseStatus, row.status)}</Badge> },
+        ]}
+      />
+    </>
   );
 }
 
 function ClassesPage() {
-  const courses = useQuery({ queryKey: ["courses"], queryFn: api.courses.list });
-  const teachers = useQuery({ queryKey: ["teachers"], queryFn: api.teachers.list });
-  const courseOptions = (courses.data || []).map((course) => ({ value: course.id, label: course.courseName }));
-  const teacherOptions = (teachers.data || []).map((teacher) => ({ value: teacher.id, label: teacher.fullName }));
-  const courseName = (id: string) => courses.data?.find((course) => course.id === id)?.courseName || id;
-  const teacherName = (id: string) => teachers.data?.find((teacher) => teacher.id === id)?.fullName || id;
+  const lookups = useQuery({ queryKey: ["lookups"], queryFn: api.lookups, staleTime: DATA_STALE_TIME });
+  const courseOptions = (lookups.data?.courses || []).map((course) => ({ value: course.id, label: course.courseName }));
+  const teacherOptions = (lookups.data?.teachers || []).map((teacher) => ({ value: teacher.id, label: teacher.fullName }));
+  const courseName = (id: string) => lookups.data?.courses.find((course) => course.id === id)?.courseName || id;
+  const teacherName = (id: string) => lookups.data?.teachers.find((teacher) => teacher.id === id)?.fullName || id;
   return (
     <CrudPage<Class>
       title="Lớp học"
@@ -782,10 +1187,10 @@ function ClassesPage() {
       ]}
       columns={[
         { key: "classCode", label: "Mã" },
-        { key: "className", label: "Tên lớp" },
+        { key: "className", label: "Tên lớp", render: (row) => <Link className="font-black text-brand-red hover:underline" to={`/classes/${row.id}`}>{row.className}</Link> },
         { key: "courseId", label: "Khóa học", render: (row) => courseName(row.courseId) },
         { key: "teacherId", label: "Giáo viên", render: (row) => teacherName(row.teacherId) },
-        { key: "tuitionFee", label: "Học phí", render: (row) => formatVnd(row.tuitionFee) },
+        { key: "tuitionFee", label: "Học phí", render: (row) => <Money value={row.tuitionFee} /> },
         { key: "schedule", label: "Lịch học" },
         { key: "status", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.status)}>{labelOf(courseStatus, row.status)}</Badge> },
       ]}
@@ -794,12 +1199,11 @@ function ClassesPage() {
 }
 
 function EnrollmentsPage() {
-  const students = useQuery({ queryKey: ["students"], queryFn: api.students.list });
-  const classes = useQuery({ queryKey: ["classes"], queryFn: api.classes.list });
-  const studentOptions = (students.data || []).map((item) => ({ value: item.id, label: item.fullName }));
-  const classOptions = (classes.data || []).map((item) => ({ value: item.id, label: item.className }));
-  const studentName = (id: string) => students.data?.find((item) => item.id === id)?.fullName || id;
-  const className = (id: string) => classes.data?.find((item) => item.id === id)?.className || id;
+  const lookups = useQuery({ queryKey: ["lookups"], queryFn: api.lookups, staleTime: DATA_STALE_TIME });
+  const studentOptions = (lookups.data?.students || []).map((item) => ({ value: item.id, label: item.fullName }));
+  const classOptions = (lookups.data?.classes || []).map((item) => ({ value: item.id, label: item.className }));
+  const studentName = (id: string) => lookups.data?.students.find((item) => item.id === id)?.fullName || id;
+  const className = (id: string) => lookups.data?.classes.find((item) => item.id === id)?.className || id;
   return (
     <CrudPage<Enrollment>
       title="Đăng ký học"
@@ -833,9 +1237,9 @@ function EnrollmentsPage() {
       columns={[
         { key: "studentId", label: "Học viên", render: (row) => studentName(row.studentId) },
         { key: "classId", label: "Lớp", render: (row) => className(row.classId) },
-        { key: "tuitionFee", label: "Học phí", render: (row) => formatVnd(row.tuitionFee) },
-        { key: "discount", label: "Giảm giá", render: (row) => formatVnd(row.discount) },
-        { key: "finalAmount", label: "Sau giảm", render: (row) => formatVnd(row.finalAmount) },
+        { key: "tuitionFee", label: "Học phí", render: (row) => <Money value={row.tuitionFee} /> },
+        { key: "discount", label: "Giảm giá", render: (row) => <Money value={row.discount} tone="debt" /> },
+        { key: "finalAmount", label: "Sau giảm", render: (row) => <Money value={row.finalAmount} /> },
         { key: "status", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.status)}>{labelOf(enrollmentStatus, row.status)}</Badge> },
       ]}
     />
@@ -844,11 +1248,23 @@ function EnrollmentsPage() {
 
 function PaymentsPage() {
   const queryClient = useQueryClient();
+  const { showToast } = useFeedback();
   const [search, setSearch] = useState("");
-  const enrollments = useQuery({ queryKey: ["enrollments"], queryFn: api.enrollments.list });
-  const students = useQuery({ queryKey: ["students"], queryFn: api.students.list });
-  const classes = useQuery({ queryKey: ["classes"], queryFn: api.classes.list });
-  const payments = useQuery({ queryKey: ["payments"], queryFn: api.payments.list });
+  const [showForm, setShowForm] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const lookups = useQuery({ queryKey: ["lookups"], queryFn: api.lookups, staleTime: DATA_STALE_TIME });
+  const payments = useQuery({
+    queryKey: ["payments", page, pageSize, search],
+    queryFn: () => api.payments.list({ page, pageSize, search }),
+    placeholderData: (previous) => previous,
+  });
+  const enrollments = lookups.data?.enrollments || [];
+  const students = lookups.data?.students || [];
+  const classes = lookups.data?.classes || [];
+  useEffect(() => {
+    setPage(1);
+  }, [search, pageSize]);
   const form = useForm<Record<string, unknown>>({
     resolver: zodResolver(
       z.object({
@@ -864,7 +1280,7 @@ function PaymentsPage() {
   });
   const create = useMutation({
     mutationFn: (values: Record<string, unknown>) => {
-      const enrollment = enrollments.data?.find((item) => item.id === values.enrollmentId);
+      const enrollment = enrollments.find((item) => item.id === values.enrollmentId);
       if (!enrollment) throw new Error("Chọn đăng ký học");
       return api.payments.create({ ...values, studentId: enrollment.studentId, classId: enrollment.classId });
     },
@@ -873,25 +1289,144 @@ function PaymentsPage() {
       queryClient.invalidateQueries({ queryKey: ["debts"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       form.reset({ enrollmentId: "", paymentDate: today(), amount: 0, paymentMethod: "CASH", collector: "Admin", note: "" });
+      setShowForm(false);
+      showToast("Lưu phiếu thu thành công!", "success");
+    },
+    onError: (err) => {
+      showToast(err instanceof Error ? err.message : "Lưu phiếu thu thất bại", "error");
     },
   });
   const nameOf = (items: { id: string; fullName?: string; className?: string }[], id: string) => items.find((item) => item.id === id)?.fullName || items.find((item) => item.id === id)?.className || id;
-  const rows = (payments.data || []).filter((row) => normalize(JSON.stringify(row)).includes(normalize(search)));
+  const printReceipt = (payment: Payment) => {
+    const enrollment = enrollments.find((item) => item.id === payment.enrollmentId);
+    const studentName = nameOf(students, payment.studentId);
+    const className = nameOf(classes, payment.classId);
+    const finalAmount = Number(enrollment?.finalAmount || 0);
+    const receiptHtml = `
+      <!doctype html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>Phiếu thu học phí</title>
+          <style>
+            * { box-sizing: border-box; }
+            body { margin: 0; background: #f8fafc; color: #0f172a; font-family: Arial, sans-serif; }
+            .page { width: 760px; margin: 24px auto; background: white; padding: 32px; border: 1px solid #e2e8f0; }
+            .header { display: flex; justify-content: space-between; gap: 24px; border-bottom: 3px solid #9f1239; padding-bottom: 16px; }
+            .brand { font-weight: 900; font-size: 22px; color: #9f1239; text-transform: uppercase; }
+            .meta { text-align: right; font-size: 13px; color: #475569; line-height: 1.6; }
+            h1 { margin: 28px 0 8px; text-align: center; font-size: 26px; text-transform: uppercase; }
+            .sub { text-align: center; color: #64748b; margin-bottom: 28px; }
+            .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; margin-bottom: 24px; }
+            .field { border-bottom: 1px dashed #cbd5e1; padding: 8px 0; }
+            .label { display: block; color: #64748b; font-size: 12px; font-weight: 700; text-transform: uppercase; margin-bottom: 4px; }
+            .value { font-size: 16px; font-weight: 700; }
+            .amount { margin: 24px 0; padding: 18px; border: 2px solid #bbf7d0; background: #f0fdf4; border-radius: 10px; text-align: center; color: #047857; font-size: 28px; font-weight: 900; }
+            table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+            th, td { border: 1px solid #cbd5e1; padding: 10px; text-align: left; }
+            th { background: #f8fafc; color: #475569; text-transform: uppercase; font-size: 12px; }
+            .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 44px; text-align: center; }
+            .sign-title { font-weight: 800; margin-bottom: 64px; }
+            .print-note { margin-top: 24px; color: #64748b; font-size: 12px; }
+            @media print {
+              body { background: white; }
+              .page { width: 100%; margin: 0; border: 0; }
+            }
+          </style>
+        </head>
+        <body>
+          <main class="page">
+            <div class="header">
+              <div>
+                <div class="brand">Saigon Connection Lấp Vò</div>
+                <div>Trung tâm tiếng Anh</div>
+              </div>
+              <div class="meta">
+                <div>Mã phiếu: ${escapeHtml(payment.id)}</div>
+                <div>Ngày in: ${escapeHtml(formatDate(today()))}</div>
+              </div>
+            </div>
+            <h1>Phiếu thu học phí</h1>
+            <div class="sub">Biên nhận thanh toán học phí</div>
+            <div class="grid">
+              <div class="field"><span class="label">Học viên</span><span class="value">${escapeHtml(studentName)}</span></div>
+              <div class="field"><span class="label">Lớp học</span><span class="value">${escapeHtml(className)}</span></div>
+              <div class="field"><span class="label">Ngày thu</span><span class="value">${escapeHtml(formatDate(payment.paymentDate))}</span></div>
+              <div class="field"><span class="label">Hình thức</span><span class="value">${escapeHtml(labelOf(paymentMethods, payment.paymentMethod))}</span></div>
+              <div class="field"><span class="label">Người thu</span><span class="value">${escapeHtml(payment.collector || "Admin")}</span></div>
+              <div class="field"><span class="label">Ghi chú</span><span class="value">${escapeHtml(payment.note || "-")}</span></div>
+            </div>
+            <div class="amount">${escapeHtml(formatVnd(payment.amount))}</div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Nội dung</th>
+                  <th>Số tiền</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Học phí phải đóng</td>
+                  <td>${escapeHtml(formatVnd(finalAmount))}</td>
+                </tr>
+                <tr>
+                  <td>Số tiền thu lần này</td>
+                  <td>${escapeHtml(formatVnd(payment.amount))}</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="signatures">
+              <div>
+                <div class="sign-title">Người nộp tiền</div>
+                <div>${escapeHtml(studentName)}</div>
+              </div>
+              <div>
+                <div class="sign-title">Người thu tiền</div>
+                <div>${escapeHtml(payment.collector || "Admin")}</div>
+              </div>
+            </div>
+            <div class="print-note">Phiếu thu được in từ hệ thống quản lý Saigon Connection Lấp Vò.</div>
+          </main>
+          <script>
+            window.addEventListener("load", () => {
+              window.print();
+            });
+          </script>
+        </body>
+      </html>
+    `;
+    const printWindow = window.open("", "_blank", "width=900,height=1100");
+    if (!printWindow) {
+      showToast("Trình duyệt đang chặn cửa sổ in", "error");
+      return;
+    }
+    printWindow.document.open();
+    printWindow.document.write(receiptHtml);
+    printWindow.document.close();
+  };
   return (
     <>
-      <PageTitle title="Thu học phí" description="Ghi nhận nhiều lần đóng tiền và tự động cập nhật công nợ." />
-      <Card className="mb-5 p-4">
-        <div className="mb-4 text-base font-semibold text-ink">Phiếu thu</div>
+      <FullScreenLoading show={lookups.isLoading || payments.isLoading || create.isPending} />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <PageTitle title="Thu học phí" description="Ghi nhận nhiều lần đóng tiền và tự động cập nhật công nợ." />
+        <Button onClick={() => setShowForm(true)}>
+          <Plus size={16} />
+          Thêm phiếu thu
+        </Button>
+      </div>
+      {showForm ? (
+        <Modal title="Phiếu thu" onClose={() => setShowForm(false)}>
         <form className="grid gap-4 md:grid-cols-3" onSubmit={form.handleSubmit((values) => create.mutate(values))}>
           <Field label="Đăng ký học" error={form.formState.errors.enrollmentId?.message as string}>
-            <Select {...form.register("enrollmentId")}>
-              <option value="">Chọn học viên - lớp</option>
-              {(enrollments.data || []).map((item) => (
-                <option key={item.id} value={item.id}>
-                  {nameOf(students.data || [], item.studentId)} - {nameOf(classes.data || [], item.classId)}
-                </option>
-              ))}
-            </Select>
+            <SearchableSelect
+              value={String(form.watch("enrollmentId") || "")}
+              options={enrollments.map((item) => ({
+                value: item.id,
+                label: `${nameOf(students, item.studentId)} - ${nameOf(classes, item.classId)}`,
+              }))}
+              placeholder="Chọn học viên - lớp"
+              onChange={(value) => form.setValue("enrollmentId", value, { shouldDirty: true, shouldValidate: true })}
+            />
           </Field>
           <Field label="Ngày thu" error={form.formState.errors.paymentDate?.message as string}>
             <Input type="date" {...form.register("paymentDate")} />
@@ -900,9 +1435,12 @@ function PaymentsPage() {
             <Input type="number" {...form.register("amount")} />
           </Field>
           <Field label="Hình thức">
-            <Select {...form.register("paymentMethod")}>
-              {paymentMethods.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </Select>
+            <SearchableSelect
+              value={String(form.watch("paymentMethod") || "")}
+              options={paymentMethods}
+              placeholder="Chọn hình thức"
+              onChange={(value) => form.setValue("paymentMethod", value, { shouldDirty: true, shouldValidate: true })}
+            />
           </Field>
           <Field label="Người thu">
             <Input {...form.register("collector")} />
@@ -914,31 +1452,55 @@ function PaymentsPage() {
             <Button disabled={create.isPending}>Lưu phiếu thu</Button>
           </div>
         </form>
-      </Card>
+        </Modal>
+      ) : null}
       <div className="mb-4 max-w-xl">
         <Input placeholder="Tìm lịch sử thu..." value={search} onChange={(event) => setSearch(event.target.value)} />
       </div>
-      <DataTable<Payment>
-        rows={rows}
-        columns={[
-          { key: "studentId", label: "Học viên", render: (row) => nameOf(students.data || [], row.studentId) },
-          { key: "classId", label: "Lớp", render: (row) => nameOf(classes.data || [], row.classId) },
-          { key: "paymentDate", label: "Ngày thu", render: (row) => formatDate(row.paymentDate) },
-          { key: "amount", label: "Số tiền", render: (row) => formatVnd(row.amount) },
-          { key: "paymentMethod", label: "Hình thức", render: (row) => labelOf(paymentMethods, row.paymentMethod) },
-          { key: "note", label: "Ghi chú" },
-        ]}
-      />
+      {payments.data ? (
+        <>
+          <DataTable<Payment>
+            rows={payments.data.rows}
+            columns={[
+              { key: "studentId", label: "Học viên", render: (row) => nameOf(students, row.studentId) },
+              { key: "classId", label: "Lớp", render: (row) => nameOf(classes, row.classId) },
+              { key: "paymentDate", label: "Ngày thu", render: (row) => formatDate(row.paymentDate) },
+              { key: "amount", label: "Số tiền", render: (row) => <Money value={row.amount} tone="income" /> },
+              { key: "paymentMethod", label: "Hình thức", render: (row) => labelOf(paymentMethods, row.paymentMethod) },
+              { key: "note", label: "Ghi chú" },
+              {
+                key: "print",
+                label: "In",
+                render: (row) => (
+                  <GhostButton className="h-8 w-8 rounded-full p-0" type="button" title="In phiếu thu" onClick={() => printReceipt(row)}>
+                    <Printer size={14} />
+                  </GhostButton>
+                ),
+              },
+            ]}
+          />
+          <PaginationBar page={payments.data.page} pageSize={payments.data.pageSize} total={payments.data.total} totalPages={payments.data.totalPages} onPageChange={setPage} onPageSizeChange={setPageSize} />
+        </>
+      ) : null}
     </>
   );
 }
 
 function DebtsPage() {
-  const query = useQuery({ queryKey: ["debts"], queryFn: api.debts });
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
-  const rows = (query.data || []).filter((row) => {
-    return (!filter || row.debtStatus === filter) && (!search || normalize(JSON.stringify(row)).includes(normalize(search)));
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const query = useQuery({
+    queryKey: ["debts", page, pageSize, search, filter],
+    queryFn: () => api.debts({ page, pageSize, search, filters: filter ? { debtStatus: filter } : {} }),
+    placeholderData: (previous) => previous,
+  });
+  useEffect(() => {
+    setPage(1);
+  }, [search, filter, pageSize]);
+  const rows = (query.data?.rows || []).map((row) => {
+    return { ...row, id: row.enrollmentId };
   });
   const debtOptions = [
     { value: "UNPAID", label: "Chưa đóng" },
@@ -947,6 +1509,7 @@ function DebtsPage() {
   ];
   return (
     <>
+      <FullScreenLoading show={query.isLoading} />
       <PageTitle title="Công nợ" description="Tính tự động từ đăng ký học và các phiếu thu học phí." />
       <div className="mb-4 grid gap-3 md:grid-cols-[1fr_220px]">
         <Input placeholder="Tìm học viên hoặc lớp..." value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -955,19 +1518,22 @@ function DebtsPage() {
           {debtOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </Select>
       </div>
-      {query.isLoading ? <StateBox>Đang tải công nợ...</StateBox> : null}
+      {query.error ? <StateBox>Không tải được công nợ</StateBox> : null}
       {query.data ? (
-        <DataTable<Debt & { id: string }>
-          rows={rows.map((row) => ({ ...row, id: row.enrollmentId }))}
-          columns={[
-            { key: "studentName", label: "Học viên" },
-            { key: "className", label: "Lớp" },
-            { key: "finalAmount", label: "Phải đóng", render: (row) => formatVnd(row.finalAmount) },
-            { key: "paidAmount", label: "Đã đóng", render: (row) => formatVnd(row.paidAmount) },
-            { key: "debtAmount", label: "Còn nợ", render: (row) => formatVnd(row.debtAmount) },
-            { key: "debtStatus", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.debtStatus)}>{labelOf(debtOptions, row.debtStatus)}</Badge> },
-          ]}
-        />
+        <>
+          <DataTable<Debt & { id: string }>
+            rows={rows}
+            columns={[
+              { key: "studentName", label: "Học viên" },
+              { key: "className", label: "Lớp" },
+              { key: "finalAmount", label: "Phải đóng", render: (row) => <Money value={row.finalAmount} /> },
+              { key: "paidAmount", label: "Đã đóng", render: (row) => <Money value={row.paidAmount} tone="income" /> },
+              { key: "debtAmount", label: "Còn nợ", render: (row) => <Money value={row.debtAmount} tone="debt" /> },
+              { key: "debtStatus", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.debtStatus)}>{labelOf(debtOptions, row.debtStatus)}</Badge> },
+            ]}
+          />
+          <PaginationBar page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} totalPages={query.data.totalPages} onPageChange={setPage} onPageSizeChange={setPageSize} />
+        </>
       ) : null}
     </>
   );
@@ -975,25 +1541,25 @@ function DebtsPage() {
 
 function AttendancePage() {
   const queryClient = useQueryClient();
+  const { showToast } = useFeedback();
   const [selectedClassId, setSelectedClassId] = useState("");
   const [month, setMonth] = useState(currentMonth());
   const [activeCell, setActiveCell] = useState<{ studentId: string; classDate: string } | null>(null);
   const [savingCell, setSavingCell] = useState("");
-  const [attendanceError, setAttendanceError] = useState("");
-  const students = useQuery({ queryKey: ["students"], queryFn: api.students.list });
-  const classes = useQuery({ queryKey: ["classes"], queryFn: api.classes.list });
-  const enrollments = useQuery({ queryKey: ["enrollments"], queryFn: api.enrollments.list });
-  const attendanceQueryKey = ["attendance", selectedClassId, month] as const;
-  const attendance = useQuery({
+  const attendanceQueryKey = ["attendance-data", selectedClassId, month] as const;
+  const attendanceData = useQuery({
     queryKey: attendanceQueryKey,
-    queryFn: () => api.attendance.list({ classId: selectedClassId, month }),
-    enabled: Boolean(selectedClassId),
+    queryFn: () => api.attendanceData({ classId: selectedClassId, month }),
     staleTime: 30_000,
   });
-  const selectedClass = (classes.data || []).find((item) => item.id === selectedClassId);
-  const classEnrollments = (enrollments.data || []).filter((item) => item.classId === selectedClassId && item.status === "ACTIVE");
+  const students = attendanceData.data?.students || [];
+  const classes = attendanceData.data?.classes || [];
+  const enrollments = attendanceData.data?.enrollments || [];
+  const attendanceRows = attendanceData.data?.attendance || [];
+  const selectedClass = classes.find((item) => item.id === selectedClassId);
+  const classEnrollments = enrollments.filter((item) => item.classId === selectedClassId && item.status === "ACTIVE");
   const classStudents = classEnrollments
-    .map((enrollment) => students.data?.find((student) => student.id === enrollment.studentId))
+    .map((enrollment) => students.find((student) => student.id === enrollment.studentId))
     .filter(Boolean) as Student[];
   const days = useMemo(() => {
     const start = dayjs(`${month}-01`);
@@ -1009,25 +1575,25 @@ function AttendancePage() {
   }, [month]);
   const attendanceMap = useMemo(() => {
     const map = new Map<string, Attendance>();
-    (attendance.data || [])
+    attendanceRows
       .filter((item) => item.classId === selectedClassId && item.classDate.startsWith(month))
       .forEach((item) => map.set(`${item.studentId}|${item.classDate}`, item));
     return map;
-  }, [attendance.data, selectedClassId, month]);
+  }, [attendanceRows, selectedClassId, month]);
   const upsert = useMutation({
     mutationFn: (payload: Partial<Attendance>) => api.attendance.upsert(payload),
     onSuccess: (saved, variables) => {
-      queryClient.setQueryData<Attendance[]>(attendanceQueryKey, (rows = []) => {
-        const otherRows = rows.filter((item) => !(item.studentId === variables.studentId && item.classId === variables.classId && item.classDate === variables.classDate));
-        return saved ? [...otherRows, saved] : otherRows;
+      queryClient.setQueryData<AttendanceData>(attendanceQueryKey, (current) => {
+        if (!current) return current;
+        const otherRows = current.attendance.filter((item) => !(item.studentId === variables.studentId && item.classId === variables.classId && item.classDate === variables.classDate));
+        return { ...current, attendance: saved ? [...otherRows, saved] : otherRows };
       });
       setSavingCell("");
-      setAttendanceError("");
     },
     onError: (err) => {
       queryClient.invalidateQueries({ queryKey: attendanceQueryKey });
       setSavingCell("");
-      setAttendanceError(err instanceof Error ? err.message : "Không lưu được điểm danh");
+      showToast(err instanceof Error ? err.message : "Không lưu được điểm danh", "error");
     },
   });
   const setAttendanceStatus = (studentId: string, classDate: string, attendanceStatus: AttendanceStatus | "") => {
@@ -1044,13 +1610,13 @@ function AttendancePage() {
       createdAt: existing?.createdAt,
       updatedAt: new Date().toISOString(),
     };
-    queryClient.setQueryData<Attendance[]>(attendanceQueryKey, (rows = []) => {
-      const otherRows = rows.filter((item) => !(item.studentId === studentId && item.classId === selectedClassId && item.classDate === classDate));
-      return attendanceStatus ? [...otherRows, optimisticRecord] : otherRows;
+    queryClient.setQueryData<AttendanceData>(attendanceQueryKey, (current) => {
+      if (!current) return current;
+      const otherRows = current.attendance.filter((item) => !(item.studentId === studentId && item.classId === selectedClassId && item.classDate === classDate));
+      return { ...current, attendance: attendanceStatus ? [...otherRows, optimisticRecord] : otherRows };
     });
     setActiveCell(null);
     setSavingCell(key);
-    setAttendanceError("");
     upsert.mutate({
       studentId,
       classId: selectedClassId,
@@ -1061,6 +1627,7 @@ function AttendancePage() {
 
   return (
     <>
+      <FullScreenLoading show={attendanceData.isLoading || upsert.isPending} />
       <PageTitle title="Điểm danh" description="Điểm danh theo lớp và theo tháng bằng bảng vận hành dạng Excel." />
       <Card className="mb-3 p-3">
         <div className="grid gap-3 md:grid-cols-[1fr_220px]">
@@ -1070,11 +1637,10 @@ function AttendancePage() {
               onChange={(event) => {
                 setSelectedClassId(event.target.value);
                 setActiveCell(null);
-                setAttendanceError("");
               }}
             >
               <option value="">Chọn lớp</option>
-              {(classes.data || []).map((item) => (
+              {classes.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.className}
                 </option>
@@ -1088,7 +1654,6 @@ function AttendancePage() {
               onChange={(event) => {
                 setMonth(event.target.value);
                 setActiveCell(null);
-                setAttendanceError("");
               }}
             />
           </Field>
@@ -1108,7 +1673,6 @@ function AttendancePage() {
           </>
         ) : null}
       </Card>
-      {attendanceError ? <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{attendanceError}</div> : null}
       {!selectedClassId ? <StateBox>Chọn một lớp học để điểm danh</StateBox> : null}
       {selectedClassId && classStudents.length === 0 ? <StateBox>Lớp chưa có học viên đang học</StateBox> : null}
       {selectedClassId && classStudents.length > 0 ? (
@@ -1205,15 +1769,26 @@ function AttendancePage() {
 
 function SalariesPage() {
   const queryClient = useQueryClient();
-  const teachers = useQuery({ queryKey: ["teachers"], queryFn: api.teachers.list });
-  const salaries = useQuery({ queryKey: ["salaries"], queryFn: api.salaries.list });
+  const { showToast, confirm } = useFeedback();
   const [month, setMonth] = useState(currentMonth());
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const lookups = useQuery({ queryKey: ["lookups"], queryFn: api.lookups, staleTime: DATA_STALE_TIME });
+  const salaries = useQuery({
+    queryKey: ["salaries", month, page, pageSize],
+    queryFn: () => api.salaries.list({ page, pageSize, filters: { month } }),
+    placeholderData: (previous) => previous,
+  });
+  const teachers = lookups.data?.teachers || [];
+  useEffect(() => {
+    setPage(1);
+  }, [month, pageSize]);
   const create = useMutation({
     mutationFn: async () => {
-      const activeTeachers = (teachers.data || []).filter((teacher) => teacher.status === "ACTIVE");
+      const activeTeachers = teachers.filter((teacher) => teacher.status === "ACTIVE");
       await Promise.all(
         activeTeachers
-          .filter((teacher) => !(salaries.data || []).some((salary) => salary.teacherId === teacher.id && salary.month === month))
+          .filter((teacher) => !(salaries.data?.rows || []).some((salary) => salary.teacherId === teacher.id && salary.month === month))
           .map((teacher) =>
             api.salaries.create({
               teacherId: teacher.id,
@@ -1230,6 +1805,10 @@ function SalariesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["salaries"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      showToast("Tạo bảng lương tháng thành công!", "success");
+    },
+    onError: (err) => {
+      showToast(err instanceof Error ? err.message : "Tạo bảng lương thất bại", "error");
     },
   });
   const update = useMutation({
@@ -1237,26 +1816,44 @@ function SalariesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["salaries"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      showToast("Cập nhật lương thành công!", "success");
+    },
+    onError: (err) => {
+      showToast(err instanceof Error ? err.message : "Cập nhật lương thất bại", "error");
     },
   });
-  const rows = (salaries.data || []).filter((salary) => salary.month === month);
-  const teacherName = (id: string) => teachers.data?.find((teacher) => teacher.id === id)?.fullName || id;
+  const teacherName = (id: string) => teachers.find((teacher) => teacher.id === id)?.fullName || id;
   return (
     <>
+      <FullScreenLoading show={lookups.isLoading || salaries.isLoading || create.isPending || update.isPending} />
       <PageTitle title="Lương giáo viên" description="Tạo bảng lương tháng, cộng phụ cấp, trừ khấu trừ và đánh dấu thanh toán." />
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
         <Input className="sm:w-56" type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
-        <Button onClick={() => create.mutate()} disabled={create.isPending}>Tạo bảng lương tháng</Button>
+        <Button
+          onClick={() =>
+            confirm({
+              title: "Tạo bảng lương tháng",
+              message: `Tạo bảng lương cho tháng ${month} cho tất cả giáo viên đang hoạt động chưa có bảng lương?`,
+              confirmLabel: "Tạo",
+              onConfirm: () => create.mutate(),
+            })
+          }
+          disabled={create.isPending}
+        >
+          Tạo bảng lương tháng
+        </Button>
       </div>
+      {salaries.data ? (
+        <>
       <DataTable<TeacherSalary>
-        rows={rows}
+        rows={salaries.data.rows}
         columns={[
           { key: "teacherId", label: "Giáo viên", render: (row) => teacherName(row.teacherId) },
           { key: "month", label: "Tháng" },
-          { key: "baseSalary", label: "Lương cố định", render: (row) => formatVnd(row.baseSalary) },
-          { key: "allowance", label: "Phụ cấp", render: (row) => formatVnd(row.allowance) },
-          { key: "deduction", label: "Khấu trừ", render: (row) => formatVnd(row.deduction) },
-          { key: "totalSalary", label: "Tổng lương", render: (row) => formatVnd(row.totalSalary) },
+          { key: "baseSalary", label: "Lương cố định", render: (row) => <Money value={row.baseSalary} /> },
+          { key: "allowance", label: "Phụ cấp", render: (row) => <Money value={row.allowance} tone="income" /> },
+          { key: "deduction", label: "Khấu trừ", render: (row) => <Money value={row.deduction} tone="debt" /> },
+          { key: "totalSalary", label: "Tổng lương", render: (row) => <Money value={row.totalSalary} /> },
           { key: "paymentStatus", label: "Trạng thái", render: (row) => <Badge tone={statusTone(row.paymentStatus)}>{labelOf(paymentStatus, row.paymentStatus)}</Badge> },
         ]}
         onEdit={(row) => {
@@ -1264,24 +1861,44 @@ function SalariesPage() {
           const deduction = Number(window.prompt("Khấu trừ", String(row.deduction)) || row.deduction);
           update.mutate({ ...row, allowance, deduction, totalSalary: Number(row.baseSalary) + allowance - deduction });
         }}
-        onDelete={(row) => update.mutate({ ...row, paymentStatus: row.paymentStatus === "PAID" ? "UNPAID" : "PAID", paymentDate: row.paymentStatus === "PAID" ? "" : today() })}
+        onDelete={(row) => {
+          const markingPaid = row.paymentStatus !== "PAID";
+          confirm({
+            title: markingPaid ? "Xác nhận thanh toán" : "Hủy đánh dấu thanh toán",
+            message: markingPaid
+              ? `Đánh dấu đã thanh toán lương cho ${teacherName(row.teacherId)} tháng ${row.month}?`
+              : `Hủy đánh dấu đã thanh toán lương cho ${teacherName(row.teacherId)} tháng ${row.month}?`,
+            confirmLabel: markingPaid ? "Đã thanh toán" : "Hủy đánh dấu",
+            onConfirm: () =>
+              update.mutate({
+                ...row,
+                paymentStatus: markingPaid ? "PAID" : "UNPAID",
+                paymentDate: markingPaid ? today() : "",
+              }),
+          });
+        }}
       />
+      <PaginationBar page={salaries.data.page} pageSize={salaries.data.pageSize} total={salaries.data.total} totalPages={salaries.data.totalPages} onPageChange={setPage} onPageSizeChange={setPageSize} />
+        </>
+      ) : null}
     </>
   );
 }
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route
-        path="/*"
-        element={
-          <Protected>
-            <AppLayout />
-          </Protected>
-        }
-      />
-    </Routes>
+    <FeedbackProvider>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/*"
+          element={
+            <Protected>
+              <AppLayout />
+            </Protected>
+          }
+        />
+      </Routes>
+    </FeedbackProvider>
   );
 }

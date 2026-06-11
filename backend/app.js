@@ -5,14 +5,15 @@ import crypto from "node:crypto";
 import {
   createRow,
   deleteRow,
-  ensureSchema,
   getDb,
+  listPageRows,
   listRows,
   updateRow,
 } from "./db.js";
 
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12;
 const PUBLIC_ACTIONS = new Set(["AUTH_LOGIN", "GET_HEALTH"]);
+const sessionCache = new Map();
 
 export const app = express();
 
@@ -21,13 +22,11 @@ app.use(express.json({ limit: "1mb" }));
 app.use(express.text({ limit: "1mb", type: "text/plain" }));
 
 app.get("/health", async (_req, res) => {
-  await ensureSchema();
   res.json({ success: true, data: health() });
 });
 
 app.post(["/", "/api"], async (req, res) => {
   try {
-    await ensureSchema();
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
     const { action, token } = body;
     const payload = body.payload || {};
@@ -46,35 +45,39 @@ async function dispatch(action, payload) {
   const map = {
     GET_HEALTH: async () => health(),
     AUTH_LOGIN: () => login(payload),
+    GET_LOOKUPS: getLookups,
+    GET_PAYMENTS_DATA: getPaymentsData,
+    GET_ATTENDANCE_DATA: () => getAttendanceData(payload),
+    GET_SALARIES_DATA: getSalariesData,
     GET_DASHBOARD: getDashboard,
-    GET_STUDENTS: () => listRows("Students"),
+    GET_STUDENTS: () => listPageRows("Students", payload),
     CREATE_STUDENT: () => createStudent(payload),
     UPDATE_STUDENT: () => updateRow("Students", payload),
     DELETE_STUDENT: () => deleteRow("Students", payload.id),
-    GET_TEACHERS: () => listRows("Teachers"),
+    GET_TEACHERS: () => listPageRows("Teachers", payload),
     CREATE_TEACHER: () => createRow("Teachers", payload),
     UPDATE_TEACHER: () => updateRow("Teachers", payload),
     DELETE_TEACHER: () => deleteRow("Teachers", payload.id),
-    GET_COURSES: () => listRows("Courses"),
+    GET_COURSES: () => listPageRows("Courses", payload),
     CREATE_COURSE: () => createRow("Courses", payload),
     UPDATE_COURSE: () => updateRow("Courses", payload),
     DELETE_COURSE: () => deleteRow("Courses", payload.id),
-    GET_CLASSES: () => listRows("Classes"),
+    GET_CLASSES: () => listPageRows("Classes", payload),
     CREATE_CLASS: () => createRow("Classes", payload),
     UPDATE_CLASS: () => updateRow("Classes", payload),
     DELETE_CLASS: () => deleteRow("Classes", payload.id),
-    GET_ENROLLMENTS: () => listRows("Enrollments"),
+    GET_ENROLLMENTS: () => listPageRows("Enrollments", payload),
     CREATE_ENROLLMENT: () => createEnrollment(payload),
     UPDATE_ENROLLMENT: () => updateEnrollment(payload),
     DELETE_ENROLLMENT: () => deleteRow("Enrollments", payload.id),
-    GET_PAYMENTS: () => listRows("Payments"),
+    GET_PAYMENTS: () => listPageRows("Payments", payload),
     CREATE_PAYMENT: () => createRow("Payments", payload),
-    GET_DEBTS: getDebts,
+    GET_DEBTS: () => getDebts(payload),
     GET_ATTENDANCE: () => listRows("Attendance", { classId: payload.classId, month: payload.month }),
     CREATE_ATTENDANCE: () => createRow("Attendance", payload),
     UPDATE_ATTENDANCE: () => updateRow("Attendance", payload),
     UPSERT_ATTENDANCE: () => upsertAttendance(payload),
-    GET_SALARIES: () => listRows("TeacherSalaries"),
+    GET_SALARIES: () => listPageRows("TeacherSalaries", payload),
     CREATE_SALARY: () => createSalary(payload),
     UPDATE_SALARY: () => updateSalary(payload),
   };
@@ -89,6 +92,10 @@ function health() {
     database: dbUrl.startsWith("file:") || !dbUrl ? "libsql-local" : "libsql-remote",
     actions: [
       "AUTH_LOGIN",
+      "GET_LOOKUPS",
+      "GET_PAYMENTS_DATA",
+      "GET_ATTENDANCE_DATA",
+      "GET_SALARIES_DATA",
       "GET_DASHBOARD",
       "GET_STUDENTS",
       "GET_TEACHERS",
@@ -114,11 +121,17 @@ async function login(payload) {
     sql: "INSERT INTO Sessions (token, userId, expiresAt) VALUES (?, ?, ?)",
     args: [token, user.id, expiresAt],
   });
+  sessionCache.set(token, { userId: user.id, expiresAt });
   return { id: user.id, username: user.username, fullName: user.fullName, token };
 }
 
 async function verifyToken(token) {
   if (!token) throw new Error("Unauthorized");
+  const cached = sessionCache.get(token);
+  if (cached) {
+    if (new Date(String(cached.expiresAt)).getTime() >= Date.now()) return cached;
+    sessionCache.delete(token);
+  }
   const result = await getDb().execute({
     sql: "SELECT * FROM Sessions WHERE token = ? LIMIT 1",
     args: [token],
@@ -127,7 +140,47 @@ async function verifyToken(token) {
   if (!session || new Date(String(session.expiresAt)).getTime() < Date.now()) {
     throw new Error("Session expired");
   }
+  sessionCache.set(token, { userId: session.userId, expiresAt: session.expiresAt });
   return session;
+}
+
+async function getLookups() {
+  const [students, teachers, courses, classes, enrollments] = await Promise.all([
+    listRows("Students"),
+    listRows("Teachers"),
+    listRows("Courses"),
+    listRows("Classes"),
+    listRows("Enrollments"),
+  ]);
+  return { students, teachers, courses, classes, enrollments };
+}
+
+async function getPaymentsData() {
+  const [students, classes, enrollments, payments] = await Promise.all([
+    listRows("Students"),
+    listRows("Classes"),
+    listRows("Enrollments"),
+    listRows("Payments"),
+  ]);
+  return { students, classes, enrollments, payments };
+}
+
+async function getAttendanceData(payload) {
+  const [students, classes, enrollments, attendance] = await Promise.all([
+    listRows("Students"),
+    listRows("Classes"),
+    listRows("Enrollments"),
+    listRows("Attendance", { classId: payload.classId, month: payload.month }),
+  ]);
+  return { students, classes, enrollments, attendance };
+}
+
+async function getSalariesData() {
+  const [teachers, salaries] = await Promise.all([
+    listRows("Teachers"),
+    listRows("TeacherSalaries"),
+  ]);
+  return { teachers, salaries };
 }
 
 async function createStudent(payload) {
@@ -189,13 +242,19 @@ async function upsertAttendance(payload) {
   return createRow("Attendance", payload);
 }
 
-async function getDebts() {
+async function getDebts(payload = {}) {
   const [students, classes, enrollments, payments] = await Promise.all([
     listRows("Students"),
     listRows("Classes"),
     listRows("Enrollments"),
     listRows("Payments"),
   ]);
+  const rows = buildDebts({ students, classes, enrollments, payments });
+  if (!payload.page && !payload.pageSize && !payload.search && !payload.filters) return rows;
+  return paginateMemoryRows(rows, payload);
+}
+
+function buildDebts({ students, classes, enrollments, payments }) {
   return enrollments.map((enrollment) => {
     const paidAmount = payments
       .filter((payment) => payment.enrollmentId === enrollment.id)
@@ -218,14 +277,34 @@ async function getDebts() {
   });
 }
 
+function paginateMemoryRows(rows, { page = 1, pageSize = 20, search = "", filters = {} } = {}) {
+  const safePage = Math.max(Number(page) || 1, 1);
+  const safePageSize = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
+  const keyword = String(search || "").toLowerCase();
+  const filteredRows = rows.filter((row) => {
+    const matchesSearch = !keyword || JSON.stringify(row).toLowerCase().includes(keyword);
+    const matchesFilter = Object.entries(filters || {}).every(([key, value]) => !value || String(row[key] || "") === String(value));
+    return matchesSearch && matchesFilter;
+  });
+  const offset = (safePage - 1) * safePageSize;
+  return {
+    rows: filteredRows.slice(offset, offset + safePageSize),
+    total: filteredRows.length,
+    page: safePage,
+    pageSize: safePageSize,
+    totalPages: Math.max(Math.ceil(filteredRows.length / safePageSize), 1),
+  };
+}
+
 async function getDashboard() {
-  const [students, classes, payments, salaries, debts] = await Promise.all([
+  const [students, classes, enrollments, payments, salaries] = await Promise.all([
     listRows("Students"),
     listRows("Classes"),
+    listRows("Enrollments"),
     listRows("Payments"),
     listRows("TeacherSalaries"),
-    getDebts(),
   ]);
+  const debts = buildDebts({ students, classes, enrollments, payments });
   const month = new Date().toISOString().slice(0, 7);
   return {
     totalActiveStudents: students.filter((item) => item.status === "ACTIVE").length,
