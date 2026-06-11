@@ -9,8 +9,8 @@ MVP web app quản lý trung tâm tiếng Anh nội bộ.
 - TanStack Query
 - React Hook Form + Zod
 - TailwindCSS, UI components theo phong cách Shadcn/UI
-- Google Apps Script API
-- Google Sheet database
+- Node/Vercel API backend
+- libSQL/Turso hoặc local SQLite-compatible database
 - Vercel hosting
 
 ## Features
@@ -31,10 +31,12 @@ MVP web app quản lý trung tâm tiếng Anh nội bộ.
 
 ```bash
 npm install
+npm run db:seed
+npm run dev:api
 npm run dev
 ```
 
-Mặc định app chạy mock localStorage nếu chưa có `VITE_APPS_SCRIPT_URL`.
+Mặc định app vẫn có mock localStorage nếu chưa có `VITE_API_URL`, nhưng luồng khuyến nghị là chạy backend local ở `http://localhost:4000/api`.
 
 ```text
 admin / admin123
@@ -42,15 +44,15 @@ admin / admin123
 
 ## Environment
 
-Copy `.env.example` thành `.env` khi có Apps Script Web App URL:
+Copy `.env.example` thành `.env`:
 
 ```bash
-VITE_APPS_SCRIPT_URL=https://script.google.com/macros/s/xxx/exec
+VITE_API_URL=http://localhost:4000/api
+DATABASE_URL=file:./data/local.db
 ```
 
 ## Docs
 
-- Google Sheet schema: `docs/google-sheet-schema.md`
-- Deploy Apps Script và Vercel: `docs/deploy.md`
-- Apps Script API: `apps-script/Code.gs`
-- Mock data CSV và seeder: `mock-data/`, `apps-script/MockData.gs`
+- Deploy backend mới với Turso/libSQL: `docs/deploy-backend.md`
+- Mock data CSV: `mock-data/`
+- Google Sheet legacy schema/API: `docs/google-sheet-schema.md`, `docs/deploy.md`, `apps-script/Code.gs`

@@ -14,7 +14,7 @@ import type {
 } from "../types";
 import { mockRequest } from "./mock";
 
-const API_URL = import.meta.env.VITE_APPS_SCRIPT_URL as string | undefined;
+const API_URL = (import.meta.env.VITE_API_URL || import.meta.env.VITE_APPS_SCRIPT_URL) as string | undefined;
 const TOKEN_KEY = "ecms_token";
 const USER_KEY = "ecms_user";
 
