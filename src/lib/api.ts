@@ -110,6 +110,7 @@ export const api = {
   payments: {
     list: (payload: PaginationParams = {}) => request<PaginatedResult<Payment>>("GET_PAYMENTS", payload),
     create: (payload: Partial<Payment>) => request<Payment>("CREATE_PAYMENT", payload),
+    remove: (id: string) => request<boolean>("DELETE_PAYMENT", { id }),
   },
   debts: (payload: PaginationParams = {}) => request<PaginatedResult<Debt>>("GET_DEBTS", payload),
   attendance: {

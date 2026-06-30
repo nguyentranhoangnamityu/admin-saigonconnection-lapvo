@@ -1248,7 +1248,7 @@ function EnrollmentsPage() {
 
 function PaymentsPage() {
   const queryClient = useQueryClient();
-  const { showToast } = useFeedback();
+  const { showToast, confirm } = useFeedback();
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [page, setPage] = useState(1);
@@ -1294,6 +1294,22 @@ function PaymentsPage() {
     },
     onError: (err) => {
       showToast(err instanceof Error ? err.message : "Lưu phiếu thu thất bại", "error");
+    },
+  });
+  const remove = useMutation({
+    mutationFn: api.payments.remove,
+    onSuccess: () => {
+      if (page > 1 && payments.data?.rows.length === 1) {
+        setPage((currentPage) => Math.max(currentPage - 1, 1));
+      }
+      queryClient.invalidateQueries({ queryKey: ["payments"] });
+      queryClient.invalidateQueries({ queryKey: ["payments-data"] });
+      queryClient.invalidateQueries({ queryKey: ["debts"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      showToast("Xóa phiếu thu thành công!", "success");
+    },
+    onError: (err) => {
+      showToast(err instanceof Error ? err.message : "Xóa phiếu thu thất bại", "error");
     },
   });
   const nameOf = (items: { id: string; fullName?: string; className?: string }[], id: string) => items.find((item) => item.id === id)?.fullName || items.find((item) => item.id === id)?.className || id;
@@ -1406,7 +1422,7 @@ function PaymentsPage() {
   };
   return (
     <>
-      <FullScreenLoading show={lookups.isLoading || payments.isLoading || create.isPending} />
+      <FullScreenLoading show={lookups.isLoading || payments.isLoading || create.isPending || remove.isPending} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <PageTitle title="Thu học phí" description="Ghi nhận nhiều lần đóng tiền và tự động cập nhật công nợ." />
         <Button onClick={() => setShowForm(true)}>
@@ -1461,6 +1477,15 @@ function PaymentsPage() {
         <>
           <DataTable<Payment>
             rows={payments.data.rows}
+            onDelete={(row) => {
+              confirm({
+                title: "Xác nhận xóa phiếu thu",
+                message: `Bạn có chắc chắn muốn xóa phiếu thu ${formatVnd(row.amount)} của ${nameOf(students, row.studentId)} không? Thao tác này không thể hoàn tác.`,
+                confirmLabel: "Xóa",
+                cancelLabel: "Hủy",
+                onConfirm: () => remove.mutate(row.id),
+              });
+            }}
             columns={[
               { key: "studentId", label: "Học viên", render: (row) => nameOf(students, row.studentId) },
               { key: "classId", label: "Lớp", render: (row) => nameOf(classes, row.classId) },

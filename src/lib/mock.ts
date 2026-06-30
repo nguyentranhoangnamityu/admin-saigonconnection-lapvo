@@ -388,6 +388,7 @@ export async function mockRequest<T>(action: string, payload: Record<string, unk
     DELETE_ENROLLMENT: () => remove("enrollments", payload as never),
     GET_PAYMENTS: () => listPage("payments", payload),
     CREATE_PAYMENT: () => create("payments", payload as never),
+    DELETE_PAYMENT: () => remove("payments", payload as never),
     GET_DEBTS: () => {
       const rows = debts();
       const page = Math.max(Number(payload.page || 1), 1);
