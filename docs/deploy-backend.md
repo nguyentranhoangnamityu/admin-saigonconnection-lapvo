@@ -105,6 +105,10 @@ TURSO_AUTH_TOKEN=...
 
 Không cần set `DATABASE_URL` trên Vercel nếu đã dùng Turso.
 
+File `vercel.json` ở thư mục gốc cấu hình fallback các route SPA về
+`index.html`. Vercel vẫn ưu tiên Vercel Function `/api`, nên rewrite này không
+ảnh hưởng backend.
+
 ### 4. Lưu Ý Hiệu Năng
 
 - Chạy `npm run db:seed` vào Turso trước khi deploy. Runtime API không tự chạy migrate trên từng request để tránh latency.

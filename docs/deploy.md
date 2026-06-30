@@ -48,6 +48,10 @@ VITE_APPS_SCRIPT_URL=https://script.google.com/macros/s/xxx/exec
 
 7. Deploy.
 
+File `vercel.json` ở thư mục gốc cấu hình fallback các URL của React Router về
+`index.html`. Nhờ đó, truy cập trực tiếp hoặc nhấn F5 tại các trang như
+`/payments`, `/students` không còn trả về 404.
+
 ## API Contract
 
 Frontend gọi một endpoint Apps Script bằng `POST`:
