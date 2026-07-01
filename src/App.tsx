@@ -26,7 +26,7 @@ import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "
 import { z } from "zod";
 import { Badge, Button, Card, Field, GhostButton, Input, Select, StateBox, FeedbackProvider, useFeedback, FullScreenLoading } from "./components/ui";
 import { api, auth } from "./lib/api";
-import { cn, currentMonth, formatDate, formatVnd, normalize, today } from "./lib/utils";
+import { cn, currentMonth, formatDate, formatVnd, isValidDate, normalize, toApiDate, today } from "./lib/utils";
 import brandLogo from "./assets/logo.svg";
 import planeIcon from "./assets/plane.svg";
 import type {
@@ -418,11 +418,30 @@ function EntityForm({
 }) {
   const form = useForm<Record<string, unknown>>({
     resolver: zodResolver(schema as never) as never,
-    defaultValues: initialValues,
+    defaultValues: Object.fromEntries(
+      Object.entries(initialValues).map(([key, value]) => [
+        key,
+        fields.some((field) => field.name === key && field.type === "date")
+          ? formatDate(String(value || ""))
+          : value,
+      ]),
+    ),
   });
+  const submit = (values: Record<string, unknown>) => {
+    const dateFields = fields.filter((field) => field.type === "date");
+    const invalidField = dateFields.find((field) => !isValidDate(values[field.name]));
+    if (invalidField) {
+      form.setError(invalidField.name, { message: "Ngày phải đúng định dạng dd/mm/yyyy" });
+      return;
+    }
+    onSubmit({
+      ...values,
+      ...Object.fromEntries(dateFields.map((field) => [field.name, toApiDate(values[field.name])])),
+    });
+  };
   return (
     <div>
-      <form className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" onSubmit={form.handleSubmit(onSubmit)}>
+      <form className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" onSubmit={form.handleSubmit(submit)}>
         {fields
           .filter((field) => !field.hidden)
           .map((field) => (
@@ -435,7 +454,13 @@ function EntityForm({
                   onChange={(value) => form.setValue(field.name, value, { shouldDirty: true, shouldValidate: true })}
                 />
               ) : (
-                <Input type={field.type || "text"} {...form.register(field.name)} />
+                <Input
+                  type={field.type === "date" ? "text" : field.type || "text"}
+                  inputMode={field.type === "date" ? "numeric" : undefined}
+                  placeholder={field.type === "date" ? "dd/mm/yyyy" : undefined}
+                  maxLength={field.type === "date" ? 10 : undefined}
+                  {...form.register(field.name)}
+                />
               )}
             </Field>
           ))}
@@ -1285,19 +1310,20 @@ function PaymentsPage() {
         note: optionalText,
       }),
     ) as never,
-    defaultValues: { enrollmentId: "", paymentDate: today(), amount: 0, paymentMethod: "CASH", collector: "Admin", note: "" },
+    defaultValues: { enrollmentId: "", paymentDate: formatDate(today()), amount: 0, paymentMethod: "CASH", collector: "Admin", note: "" },
   });
   const create = useMutation({
     mutationFn: (values: Record<string, unknown>) => {
       const enrollment = enrollments.find((item) => item.id === values.enrollmentId);
       if (!enrollment) throw new Error("Chọn đăng ký học");
-      return api.payments.create({ ...values, studentId: enrollment.studentId, classId: enrollment.classId });
+      if (!isValidDate(values.paymentDate)) throw new Error("Ngày thu phải đúng định dạng dd/mm/yyyy");
+      return api.payments.create({ ...values, paymentDate: toApiDate(values.paymentDate), studentId: enrollment.studentId, classId: enrollment.classId });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["payments"] });
       queryClient.invalidateQueries({ queryKey: ["debts"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      form.reset({ enrollmentId: "", paymentDate: today(), amount: 0, paymentMethod: "CASH", collector: "Admin", note: "" });
+      form.reset({ enrollmentId: "", paymentDate: formatDate(today()), amount: 0, paymentMethod: "CASH", collector: "Admin", note: "" });
       setShowForm(false);
       showToast("Lưu phiếu thu thành công!", "success");
     },
@@ -1454,7 +1480,7 @@ function PaymentsPage() {
             />
           </Field>
           <Field label="Ngày thu" error={form.formState.errors.paymentDate?.message as string}>
-            <Input type="date" {...form.register("paymentDate")} />
+            <Input inputMode="numeric" placeholder="dd/mm/yyyy" maxLength={10} {...form.register("paymentDate")} />
           </Field>
           <Field label="Số tiền" error={form.formState.errors.amount?.message as string}>
             <Input type="number" {...form.register("amount")} />
