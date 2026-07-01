@@ -1203,7 +1203,13 @@ function EnrollmentsPage() {
   const studentOptions = (lookups.data?.students || []).map((item) => ({ value: item.id, label: item.fullName }));
   const classOptions = (lookups.data?.classes || []).map((item) => ({ value: item.id, label: item.className }));
   const studentName = (id: string) => lookups.data?.students.find((item) => item.id === id)?.fullName || id;
-  const className = (id: string) => lookups.data?.classes.find((item) => item.id === id)?.className || id;
+  const classById = (id: string) => lookups.data?.classes.find((item) => item.id === id);
+  const className = (id: string) => classById(id)?.className || id;
+  const courseName = (classId: string) => {
+    const courseId = classById(classId)?.courseId;
+    return lookups.data?.courses.find((item) => item.id === courseId)?.courseName || courseId || "";
+  };
+  const admissionDate = (classId: string) => classById(classId)?.startDate;
   return (
     <CrudPage<Enrollment>
       title="Đăng ký học"
@@ -1236,7 +1242,10 @@ function EnrollmentsPage() {
       ]}
       columns={[
         { key: "studentId", label: "Học viên", render: (row) => studentName(row.studentId) },
+        { key: "courseId", label: "Khóa học", render: (row) => courseName(row.classId) },
         { key: "classId", label: "Lớp", render: (row) => className(row.classId) },
+        { key: "enrollmentDate", label: "Ngày đăng ký", render: (row) => formatDate(row.enrollmentDate) },
+        { key: "admissionDate", label: "Ngày nhập học", render: (row) => formatDate(admissionDate(row.classId)) },
         { key: "tuitionFee", label: "Học phí", render: (row) => <Money value={row.tuitionFee} /> },
         { key: "discount", label: "Giảm giá", render: (row) => <Money value={row.discount} tone="debt" /> },
         { key: "finalAmount", label: "Sau giảm", render: (row) => <Money value={row.finalAmount} /> },
